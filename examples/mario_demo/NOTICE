@@ -1,0 +1,16 @@
+Mario decision demo
+
+The emulator metadata, crop geometry, fixed button macros, and landing loop
+in bridge.py, the questions in backend.py, and the threshold selection in
+controller.py are adapted from FluidUse, Sources/JevMarioDemo/nes_bridge.py
+and Sources/JevMarioDemo/MarioPlayer.swift.
+
+FluidUse
+Attribution: Fluid Inference and the FluidUse contributors.
+Licensed under the Apache License, Version 2.0.
+https://github.com/FluidInference/FluidUse
+Source revision cfba4d3fa4b996d0b680549416caf7aba6be770c.
+
+Modifications: translated the control loop and crops from Swift to Python;
+added PNG encoding, API-sized nearest-neighbor crops, and RAM annotations.
+No game ROM, disassembly, screenshot, or game art is distributed here.

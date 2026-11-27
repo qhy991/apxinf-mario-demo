@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>马里奥 · 三个视觉问题</title><link rel="stylesheet" href="/mario/style.css"><script src="/mario/app.js" defer></script></head>
+<body>
+<header><div><div class="eyebrow">DECISION ARCADE / WORLD 1-1</div><h1>马里奥 · 三个视觉问题</h1><p>模型看前方，代码负责落地、位置与按键。</p></div><nav aria-label="示例"><button id="mario-tab" class="tab selected" aria-pressed="true">马里奥</button><button id="warmup-tab" class="tab" aria-pressed="false">热身 · 涂鸦侦探</button></nav></header>
+<main id="mario-panel">
+<section class="controls" aria-label="运行控制"><label>策略<select id="policy"><option value="jev">Jev 视觉判断</option><option value="clef">ApxInf Clef 本地</option><option value="truth">内存真值</option><option value="run">只跑不跳</option><option value="random">随机跳</option></select></label><label>随机种子<input id="seed" type="number" min="0" max="4294967295" value="0"></label><button id="reset">重开</button><span class="separator"></span><button id="step" class="primary">单步</button><button id="auto" class="primary">自动</button><button id="pause" disabled>暂停</button><span id="run-state" role="status" aria-live="polite">正在连接本地模拟器…</span></section>
+<div class="play-layout">
+<section class="board-card"><div class="card-heading"><h2>WORLD 1-1</h2><span id="position">x —</span></div><div class="screen"><img id="frame" alt="马里奥当前游戏画面" width="256" height="240"></div><div class="stats"><div><small>决策步数</small><strong id="decisions">0</strong></div><div><small>游戏时间</small><strong id="game-time">—</strong></div><div><small>落地状态</small><strong id="ground">—</strong></div><div><small>结果</small><strong id="result">进行中</strong></div></div></section>
+<section class="vision-card"><div class="card-heading"><h2>这一步看到了什么</h2><span class="pill">3 × Noul</span></div><p class="subtle">任一概率 &gt; 0.5 就长跳，否则向右跑 6 帧。</p><div id="crops"></div><p id="capture-note" class="subtle">判断依据为执行动作前的截图；左侧显示动作后的游戏画面。</p><div class="backend-note"><strong id="backend-title">jev-1.14.0 · 云端 · 实验图片功能</strong><p id="backend-detail">仅 Jev 策略点击单步或自动才调用云端 API。其他策略与重开不调用 API。自动每次等待上一步完成；暂停会等当前请求结束。</p><p id="backend-local">本地 d3-lite 尚未接入。马里奥只用 Noul；热身里的 Box 在 d3-lite 上不可用。</p></div></section>
+</div>
+<section class="log-card"><div class="card-heading"><h2>逐步记录 <span id="log-count">0</span></h2><button id="download" disabled>下载 JSON</button></div><div class="usage"><span id="usage">API 0 / 400 次 · 输入 0 token · $0.000000</span><span id="price-note">输入估价 $0.042 / 百万 token</span></div><div class="table-scroll"><table><thead><tr><th>步</th><th>位置</th><th>动作</th><th>敌人</th><th>障碍</th><th>坑</th><th>延迟</th><th>输入 / 输出 token</th><th>结果</th></tr></thead><tbody id="log"><tr><td colspan="9" class="empty">等待第一次决策。概率旁的标记表示内存标签。</td></tr></tbody></table></div></section>
+<p class="footnote" id="footnote">概率是模型对截图的判断。内存真值用于核对感知；它不会替模型规划路线。截图与日志文件仅保存在本机；Jev 判断会把三张裁剪图发送到 TypeSafe。</p>
+</main>
+<section id="warmup-panel" hidden><p class="warmup-note">先用涂鸦熟悉 Choice、Noul、Score 和 Box，再回到马里奥。两个示例各自提交请求。</p><iframe id="warmup" title="涂鸦侦探热身" data-src="/warmup/"></iframe></section>
+</body></html>

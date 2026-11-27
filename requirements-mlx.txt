@@ -1,0 +1,4 @@
+# The MLX C++ SDK the ApxInf Metal bridge compiles and links against.
+# The pip wheel ships the SDK: site-packages/mlx/{include,lib}, which is what
+# MLX_ROOT points at. Keep this version equal to the one ApxInf pins.
+mlx==0.32.3

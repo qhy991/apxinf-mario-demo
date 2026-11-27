@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>涂鸦侦探</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<main>
+  <header><div><span class="eyebrow">画一笔，看看它认出了什么</span><h1>涂鸦侦探<span class="badge">视觉实验版</span></h1></div><p id="provider">正在连接本地服务…</p></header>
+  <section class="intro"><p>选一个目标，画出它，再加一点干扰。侦探会猜主角、找目标、评完整度，并圈出位置。</p><p id="privacy" class="notice">仅点击“请侦探看看”时提交判断。图片功能仍处于实验阶段，可能看错。</p></section>
+  <div class="workspace">
+    <section class="drawing card" aria-label="画图区域">
+      <div class="challenge"><label for="target">这一轮找</label><select id="target" disabled></select><span>可以画，也可以上传图片</span></div>
+      <div class="canvas-wrap"><canvas id="drawing" width="640" height="480" aria-label="画布，支持鼠标或触屏作画"></canvas><canvas id="overlay" width="640" height="480" aria-hidden="true"></canvas></div>
+      <div class="toolbar"><label>颜色 <input id="color" type="color" value="#243c48"></label><label>笔宽 <input id="width" type="range" min="2" max="32" value="7"></label><button id="eraser" type="button" aria-pressed="false">橡皮</button><button id="clear" type="button">清空</button><label class="upload">上传 PNG / JPEG<input id="upload" type="file" accept="image/png,image/jpeg"></label></div>
+      <div class="actions"><button id="submit" type="button" class="primary" disabled>请侦探看看</button><span id="status" role="status" aria-live="polite">先画几笔，或上传一张图片。</span></div>
+    </section>
+    <section class="results card" aria-label="判断结果"><div class="result-heading"><h2>侦探的判断</h2><span>概率，不是保证</span></div><div id="results"><p class="empty">还没有线索。提交后，这里会展示四种判断和每个选项的概率。</p></div></section>
+  </div>
+  <footer>定位框只在“目标存在”的概率 ≥ 50% 时显示。Box 本身总会返回框，不能判断目标是否存在。此阈值只用于游戏展示。</footer>
+</main>
+<script src="/app.js"></script>
+</body></html>
