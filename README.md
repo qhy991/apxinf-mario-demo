@@ -152,6 +152,7 @@ export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
 
 ## 许可与边界
 
+- 本仓库原创代码仅限非商业用途，采用 [PolyForm Noncommercial License 1.0.0](LICENSE)（`PolyForm-Noncommercial-1.0.0`）许可，禁止任何商业用途；如需商业授权请联系作者。
 - 本仓库**不含 ROM**，不提供下载游戏映像的脚本；模拟器与 ROM 由
   `gym-super-mario-bros` 包提供，装不装由你自己决定。
 - 本仓库**不含模型权重**，也不含任何云端密钥。
