@@ -16,7 +16,7 @@ path = "src/bin/clef-decide-server.rs"
 # policy needs: the Clef vision tower with images
 # (`decide_schema_with_images`), the mRoPE/RMSNorm/LUT fusions it runs on, and
 # the Core ML placement fix that lets the `gpu-ane-columns` variant load from a
-# warm cache. Once those land on `infinigence/apxinf`'s `main`, point both lines
+# warm cache. Once those land on upstream ApxInf's `main`, point both lines
 # at upstream and keep a single rev — or drop `rev` and track `branch = "main"`.
 [dependencies]
 apxinf-core = { git = "https://github.com/qhy991/apxinf-metal", rev = "f8efc4cb23ba733a29af915670488db5d26b9d31" }

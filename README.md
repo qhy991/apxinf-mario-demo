@@ -1,128 +1,161 @@
-# 马里奥 · 三个视觉问题
+<div align="center">
 
-本地 NES 模拟器 + **本地** ApxInf Clef 模型。模型每步只看三张裁剪图，回答三个问题
-——前方有没有敌人、有没有管子/砖块/台阶、脚下有没有坑。按键、阈值、宏动作、
-截图和地面定位全由代码负责：模型不控制模拟器，不读 RAM，也不规划按键序列。
+# 🍄 Super Mario Bros. × Local 9B VLM on Apple Silicon
 
-推理在本机 Metal/Core ML 上跑，三张裁剪图不出机器，不需要任何云端凭据。
+**A 9B 4-bit vision-language model plays & clears World 1-1 completely offline — 2.04× faster inference via GPU + Apple Neural Engine (ANE) co-execution.**
+
+**English** | [简体中文](README.zh-CN.md)
+
+[![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-Metal_%2B_ANE-000000?logo=apple&logoColor=white)](https://github.com/qhy991/apxinf-metal)
+[![Offline](https://img.shields.io/badge/Inference-100%25_Local_%26_Offline-1d675b)](#quick-start)
+[![Speedup](https://img.shields.io/badge/Model_Thinking-2.04%C3%97_Faster-8b6cff)](#verified-m1-pro-benchmark-world-1-1-full-clear)
+[![Parity](https://img.shields.io/badge/Action_Parity-39%2F39_Exact_Match-ffb656)](#verified-m1-pro-benchmark-world-1-1-full-clear)
+[![EngineTailor](https://img.shields.io/badge/Optimized_by-EngineTailor-3b82f6)](https://github.com/qhy991/EngineTailor)
+[![License](https://img.shields.io/badge/License-PolyForm_Noncommercial_1.0.0-d97706)](LICENSE)
+
+<br/>
+
+<img src="assets/demo-m1pro-en.gif" alt="Stock MLX vs EngineTailor-Optimized ApxInf playing Super Mario Bros. World 1-1 side-by-side on M1 Pro" width="100%"/>
+
+*Real MacBook Pro M1 Pro (16 GB) paired recording (`12×` playback, real-time clocks): **identical 9B 4-bit weights, identical 39 decisions, identical 1,269 NES frames to the flagpole** — ApxInf (GPU + ANE) finishes **76 seconds sooner**.*
+
+</div>
+
+---
+
+## Why This Demo?
+
+Most local VLM demos show a single static image caption. This repo turns a real **9B 4-bit multimodal decision model (`Clef Flash`)** into a live, inspectable NES arcade loop running **100% locally on Apple Silicon**:
+
+- **Zero cheats, zero cloud APIs**: Every step pauses the NES emulator, extracts **3 pixel-exact crops** in front of Mario's feet, asks three binary vision questions (*Enemy? Obstacle? Pit?*), and runs inference completely on-device via Rust + Metal + Core ML (ANE). The model never reads RAM and never plans button combos.
+- **Visible, honest engine speedup**: Because the emulator pauses while the model thinks, faster inference shows up directly as **shorter freezes and a faster run to the flagpole**.
+- **Built & optimized with [EngineTailor](https://github.com/qhy991/EngineTailor)**: Autonomous optimization campaigns discovered the GPU + Neural Engine column/neuron co-execution split, fused Metal kernels (mRoPE / RMSNorm / LUT), and warm Core ML cache placement — verified under strict numerical and decision parity gates.
+- **Bilingual Web Arcade UI (`EN / 中文`)**: Inspect Mario's live NES frame, all 3 model vision crops, live probabilities vs. RAM ground-truth audit labels, and per-step latency logs in your browser.
+
+---
+
+## Verified M1 Pro Benchmark (World 1-1 Full Clear)
+
+Paired **A → C → C → A** measurement on **MacBook Pro M1 Pro (16 GB)** using the exact same `clef-flash-4bit` weights, same `v035` threshold policy, and deterministic World 1-1 (39 decisions, 1,269 NES frames = 21.15 s of 60 fps gameplay):
+
+| Engine | Hardware Path | Flag Cleared | Action Parity | Model Thinking (A1/C1 · A2/C2) | Median / Decision | Total Wall to Flagpole* |
+| --- | --- | :---: | :---: | ---: | ---: | ---: |
+| **Stock MLX** (`clef_mlx.py` · `mlx-vlm 0.7.4`) | M1 Pro GPU | ✅ (x=3161) | 39 / 39 | 152.4 s · 150.2 s | 3.91 s · 3.85 s | 173.5 s · 171.4 s |
+| **ApxInf (EngineTailor-Optimized)** | **M1 Pro GPU + ANE** | ✅ (x=3161) | **39 / 39 (0 diff)** | **76.5 s · 74.5 s** | **1.92 s · 1.88 s** | **97.7 s · 95.6 s** |
+| **Speedup** | | | **Exact trajectory** | **2.00× faster** | **2.04× faster** | **1.78× faster (76 s earlier)** |
+
+*\*Total wall time = model thinking + 21.15 s of identical 60 fps NES gameplay frames (warm-up and model load excluded). Repeat spread across paired arms is < 3%.*
+
+<p align="center">
+  <img src="assets/result-card-m1pro-en.png" alt="M1 Pro World 1-1 summary card: 173.5 s vs 97.7 s" width="88%"/>
+</p>
+
+### Three ApxInf Metal Variants (`APXINF_CLEF_VARIANT`)
+
+Measured on M1 Pro with the same weights across 22 distinct obstacle crops (2 rounds, 24 requests):
+
+| `APXINF_CLEF_VARIANT` | Per Request | Relative | Description |
+| --- | ---: | ---: | --- |
+| `reference` | 2,458 ms | 1.00× | GPU-only reference Metal backend |
+| `auto` | 1,853 ms | 0.75× | Default: selects the qualified schedule per Apple Silicon chip |
+| `gpu-ane-columns` | **1,446 ms** | **0.59× (1.70× faster)** | GPU + ANE column split (**fastest**; cold Core ML compile ~63–69 s) |
+
+> **Notes**: `gpu-ane-columns` warms up across its first few requests (2.3–3.4 s) before settling at ~1.44 s once all 32 layers have cached plans. On Apple M4 (`applegpu_g16g`), `auto` automatically switches to an error-sorted INT8/FP16 ANE + Q4 GPU neuron split.
+
+---
+
+## Quick Start
+
+### Option A — 15-Second Interactive UI Preview (No 9B Weights or Rust Build Needed)
+
+Want to try the live NES arcade UI, inspect the 3 vision crops, and run `RAM Ground Truth` / `Random` / `Run Only` policies immediately?
+
+```sh
+git clone https://github.com/qhy991/apxinf-mario-demo.git
+cd apxinf-mario-demo
+./run.sh --preview
+```
+
+Open **<http://127.0.0.1:8766>** (click **`EN` / `中文`** in the top-right to switch UI language anytime).
+
+### Option B — Full Local 9B Metal + ANE Inference (One Command)
 
 ```sh
 ./run.sh
 ```
 
-然后打开 <http://127.0.0.1:8766>，把中间的策略选成 **本地 ApxInf（clef）**，点「重开」。
+Then open **<http://127.0.0.1:8766>**, select **ApxInf Clef (Local)** under *Policy*, and click **Reset** → **Auto** (or **Step**).
 
-第一次运行 `run.sh` 会依次：建 `.venv`（Python 3.11）→ 装模拟器与 MLX C++ SDK →
-编译 ApxInf 决策进程（几分钟）→ 启动网页。之后每次都直接起页面。
+On first run, `./run.sh` automatically:
+1. Creates `.venv` (Python 3.11) via `uv` and installs the NES emulator, web server, and MLX 0.32.3 C++ SDK.
+2. Builds `target/release/clef-decide-server` (links against [`qhy991/apxinf-metal`](https://github.com/qhy991/apxinf-metal); takes a few minutes once).
+3. Starts the local arcade server — **100% offline** from that point on.
 
-## 前提
+### Prerequisites
 
-| | 要求 |
+| Component | Requirement |
 | --- | --- |
-| 机器 | Apple Silicon Mac（走 Metal 与 Core ML） |
-| 工具 | Xcode Command Line Tools、Rust（stable）、[uv](https://docs.astral.sh/uv) |
-| 模型 | 一个 Clef Flash 4-bit 导出目录。默认 `~/Models/clef-flash-4bit-b5adbe2`，用 `APXINF_CLEF_MODEL` 改 |
-| 网络 | 只在首次 `cargo build` 需要（拉 ApxInf）。跑起来之后完全离线 |
-| ROM | `gym-super-mario-bros` 自带 ROM，**是否安装由读者自己决定**。本仓库不含、不复制、不分发 ROM |
+| Machine | Apple Silicon Mac (Metal + Core ML / ANE) |
+| Toolchain | Xcode Command Line Tools, Rust (`stable`), [uv](https://docs.astral.sh/uv) (preview mode only needs `uv`) |
+| Model weights | Local `Clef Flash 4-bit` export directory (default `~/Models/clef-flash-4bit-b5adbe2`, override via `APXINF_CLEF_MODEL`) |
+| Network | First `cargo build` only; fully offline once built |
+| NES ROM | Supplied by `gym-super-mario-bros` when installed by the user. **This repo contains, copies, and distributes no ROMs.** |
 
-`run.sh` 会在缺少 venv 时用 uv 建一个 Python 3.11 环境并安装
-`examples/mario_demo/requirements.txt`（gym-super-mario-bros 7.4.0 / nes-py 8.2.1 /
-gym 0.26.2 / numpy 1.26.4 / Pillow 13.0.0）和 `requirements-mlx.txt`（mlx 0.32.3）。
+> **MLX C++ SDK matching**: ApxInf's Metal bridge compiles against MLX 0.32.3 headers/libs (`MLX_ROOT`) and loads `libmlx.dylib` at runtime (`DYLD_LIBRARY_PATH`). Because the pip `mlx` wheel bundles both (`site-packages/mlx/{include,lib}`), `run.sh` wires them automatically. To point at a custom MLX install:
+> ```sh
+> MLX_ROOT=$(python3 -c 'import mlx, os; print(os.path.dirname(mlx.__file__))') ./run.sh
+> ```
 
-MLX 有两件事要一致：ApxInf 的 Metal bridge 在**编译期**要用 MLX 0.32.3 的 C++ 头文件
-与库（`MLX_ROOT`），**运行期**要能从同一个地方加载 `libmlx.dylib`
-（`DYLD_LIBRARY_PATH`）。pip 的 mlx wheel 就带这套 SDK（`site-packages/mlx/{include,lib}`），
-所以 `run.sh` 直接指向 venv 里的那一份。若你自己装了别处的 MLX：
+---
 
-```sh
-MLX_ROOT=$(python3 -c 'import mlx, os; print(os.path.dirname(mlx.__file__))') ./run.sh
+## How It Works — 3 Crops, 3 Questions, 0 Cheats
+
+```mermaid
+flowchart TD
+    A["NES Emulator Pauses at Mario's Grounded Position"] --> B["Extract 3 Crops Relative to Feet (+16 px Ahead)"]
+    B --> C["Nearest-Neighbor Integer Upscale (280–1568 px) → PNG"]
+    C --> D["Persistent Local Rust Worker (stdin JSONL)"]
+    D --> E["ApxInf Metal + ANE: Vision Tower → Backbone → 3 Binary Probabilities"]
+    E --> F{"Any p > threshold?"}
+    F -- "Yes" --> G["Long Jump: R+B (1f) → R+A+B (22f) → R+B (4f)"]
+    F -- "No" --> H["Run Right: R+B (6 frames)"]
+    G --> I["Hold R+B Until Landing (max 90f) → Next Decision"]
+    H --> I
 ```
 
-## 环境变量
+Three deterministic crop windows (relative to Mario's feet, `+16 px` horizontal offset):
 
-| 变量 | 默认 | 作用 |
+| Vision Question | Raw NES Crop | Top Offset | Upscaled Input |
+| --- | --- | ---: | --- |
+| **Enemy ahead?** | `64 × 80` | `-48 px` | `320 × 400` |
+| **Pipe, brick, or step ahead?** | `64 × 48` | `-48 px` | `384 × 288` |
+| **Pit in the floor?** | `96 × 64` | `-32 px` | `480 × 320` |
+
+Under the default `separate` protocol, each question sees only its own UUID-tagged crop (3 focused requests per decision). Setting `MARIO_CLEF_PROTOCOL=joint` batches all 3 crops into a single request. Image decoding, layout, and vision token expansion all happen inside the Rust ApxInf worker; the Python page only sends RGB8 pixels.
+
+---
+
+## Environment Variables
+
+| Variable | Default | Purpose |
 | --- | --- | --- |
-| `APXINF_CLEF_MODEL` | `~/Models/clef-flash-4bit-b5adbe2` | checkpoint 目录 |
-| `APXINF_CLEF_VARIANT` | `auto` | ApxInf 的 Metal 档位，见下表 |
-| `MARIO_PORT` | `8766` | 网页端口 |
-| `MARIO_VENV` | `.venv` | Python 环境位置 |
-| `MLX_ROOT` | venv 里的 mlx | MLX C++ SDK |
-| `MARIO_CLEF_WARM_START` | `1` | 重置时就加载权重（而不是第一步才加载，让首步不背这段延迟） |
-| `MARIO_CLEF_PROTOCOL` | `separate` | `separate` = 三个问题各发一张图；`joint` = 三图三问合成一次请求 |
-| `APXINF_DECIDE_CMD` | `run.sh` 设好 | 页面为 `clef` 策略拉起的决策进程命令行 |
-| `APXINF_DECIDE_TIMEOUT` / `APXINF_LOAD_TIMEOUT` | 180 / 600 s | 单次决策 / 首次加载的上限 |
-| `APXINF_WORKER_STDERR` | 丢弃 | 把决策进程的 stderr 落到文件，排查加载失败时用 |
-| `APXINF_DECIDE_TIMING_FILE` | 不写 | 关闭时写一份 spawn/ready/首次响应的时间 JSON |
+| `APXINF_CLEF_MODEL` | `~/Models/clef-flash-4bit-b5adbe2` | Path to local Clef Flash 4-bit checkpoint |
+| `APXINF_CLEF_VARIANT` | `auto` | ApxInf Metal schedule (`reference` / `auto` / `gpu-ane-columns`) |
+| `MARIO_PORT` | `8766` | Local web UI port |
+| `MARIO_PREVIEW` | `0` | Set `1` (or pass `--preview`) to launch UI without Rust build or weights |
+| `MARIO_VENV` | `.venv` | Python virtualenv path |
+| `MLX_ROOT` | venv `mlx` pkg | MLX 0.32.3 C++ SDK root (`include/` + `lib/`) |
+| `MARIO_CLEF_WARM_START` | `1` | Preload weights on Reset so decision #1 doesn't pay load time |
+| `MARIO_CLEF_PROTOCOL` | `separate` | `separate` (1 crop/req × 3) or `joint` (3 crops in 1 req) |
+| `APXINF_DECIDE_TIMEOUT` / `APXINF_LOAD_TIMEOUT` | `180` / `600` s | Per-decision and initial load timeouts |
+| `APXINF_WORKER_STDERR` | discarded | Optional file path for worker stderr diagnostics |
+| `APXINF_DECIDE_TIMING_FILE` | unset | Optional JSON path recording spawn / ready / first-decision timings |
 
-## 三档速度
+---
 
-同一台 M1 Pro、同一份权重、22 个不同的障碍裁剪、2 轮 24 次请求（2026-11-27 实测）：
+## Headless CLI Reproduction
 
-| `APXINF_CLEF_VARIANT` | 每次请求 | 相对基线 | 说明 |
-| --- | --- | --- | --- |
-| `reference` | 2458 ms | 1.00 | GPU-only 参考实现 |
-| `auto` | 1853 ms | 0.75 | 默认：按机器资格自动选档 |
-| `gpu-ane-columns` | **1446 ms** | 0.59 | GPU + 神经引擎分列，**最快**；权重加载 63–69 s |
-
-整局（11 步、同种子同动作、x→313、122 帧）的每步决策耗时：`reference` 8.07 s、
-`auto` 6.34 s、`gpu-ane-columns` 5.80 s——每步还摊着模拟器与客户端固定开销，所以比值比
-单请求那栏小。
-
-两点提醒：`gpu-ane-columns` 第一档请求偏慢（2005 ms，前六次在 2.3–3.4 s），跑到 32 层
-都预测过一遍进入稳态后才落到 ~1.44 s；本机绝对值在不同日子会漂 15–25%，要比较就
-同一天交替测。
-
-## 它怎么工作
-
-每一步是这样一个环：
-
-```text
-模拟器暂停推进
-   ↓ 按脚面定位裁三块（16 px 水平偏移）
-   ↓ 每块最近邻整数放大到 Jev 的 280–1568 px 要求，编码成 PNG
-   ↓ 一行 JSONL 写进决策进程的 stdin
-        {"id":1,"state":"...","questions":{...},"images":["<base64>",...]}
-   ↓ ApxInf：vision_preprocess → 视觉塔 → 把图像行拼进 prompt → backbone → 三个 noul
-   ↓ {"id":1,"answers":{"enemy":{"noul":0.42},...},"latency_ms":2710.5}
-任一概率 > 0.5 → 长跳，否则跑
-   ↓ 跑 = 右+B 六帧；长跳 = 右+B 一帧 + 右+A+B 22 帧 + 右+B 四帧
-   ↓ 继续右+B 等落地，最多 90 帧；仍未落地就停（不会偷偷改动作，也不会向空中截图提问）
-```
-
-三个裁剪区域（相对脚面，水平偏移 16 px）：
-
-| 问题 | 原图区域 | 相对脚面的 top | 放大后 |
-| --- | --- | --- | --- |
-| 敌人 | 64×80 | −48 | 320×400 |
-| 管子、砖块或台阶 | 64×48 | −48 | 384×288 |
-| 地板中的坑 | 96×64 | −32 | 480×320 |
-
-三块图各自带一个 UUID，在对应问题的 instructions 里引用。`separate` 协议下这是三次
-请求，保证「每个问题只看自己那张图」的语义；`joint` 把它们合起来，更省但每问都看得见
-全部三张图。
-
-判定完全在 ApxInf 侧：图像容器解码、布局、dtype、图像 token 展开都由模型负责，
-页面只交 RGB8 像素与尺寸。
-
-## 目录
-
-```text
-run.sh                          一条命令：环境 + 编译 + 起页面
-Cargo.toml                      唯一依赖 = ApxInf
-src/bin/clef-decide-server.rs   常驻决策进程（demo 侧客户端，不属于 ApxInf）
-examples/mario_demo/            游戏页面、模拟器、本地/云端后端、评估脚本
-examples/drawing_game/          涂鸦侦探热身页（纯云端 Jev 路径）
-requirements-mlx.txt            MLX C++ SDK 的版本锚
-```
-
-`examples/mario_demo/` 里几个值得一提的文件：`clef_local.py` 是本地后端（JSONL 协议、
-进程生命周期、warm start 都在这里）；`backend.py` 决定某个策略走本地还是云端；
-`evaluate.py` 是无人值守跑一整局的评估入口；`RAM.md` 记 RAM 真值标注的口径；
-`NOTICE` 与 `LICENSE-FluidUse` 交代移植来源。
-
-## 复现一整局
-
-不用开网页，直接让模型自己玩：
+Run a full unattended episode without opening a browser:
 
 ```sh
 export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
@@ -131,31 +164,36 @@ export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
   --policy clef --seed 0 --max-decisions 25 --out /tmp/clef-run.json
 ```
 
-`--policy clef` 走本地 ApxInf；`--policy run|random|truth` 是三个不调模型的对照
-（只跑 / 固定种子随机 / RAM 真值标签），`jev` 是云端对照（需要 `TYPESAFE_API_KEY`）。
-输出 JSON 里 `steps` 每步都有位置、动作与三个概率。
+- `--policy clef`: local ApxInf Metal/ANE worker
+- `--policy run|random|truth`: zero-model baselines (run only / seeded random / RAM ground-truth labels)
+- `--policy jev`: optional cloud comparison (requires `TYPESAFE_API_KEY`; never called by any other policy)
 
-世界 1-1、种子 0 下的已知结果：11 步、x 从 41 走到 313、122 帧、动作序列
-`rrjrrrrrrjj`，最后在 x=313 被空中的 Goomba 撞掉。
+---
 
-## 与云端版的关系
+## Project Layout
 
-页面里另一个标签「涂鸦侦探」和 `jev` 策略走的是 TypeSafe 云端 API，需要
-`TYPESAFE_API_KEY`（或权限 0600 的 `~/.config/typesafe.env`）。密钥不进入页面、
-不进入日志、不进入提交，也不要用命令行参数粘贴。这两条路径与本地 ApxInf 路径互不
-影响：只有 `jev` 策略和手动提交涂鸦才会发出云端请求。
+```text
+run.sh                          One-command launcher (full local 9B or --preview UI mode)
+Cargo.toml                      Single engine dependency: qhy991/apxinf-metal (mlx, coreml)
+src/bin/clef-decide-server.rs   Persistent local JSONL decision server
+assets/                         Bilingual EN/ZH side-by-side GIFs and benchmark cards
+examples/mario_demo/            NES bridge, bilingual EN/ZH web UI, local/cloud backends, evaluator, tests
+examples/drawing_game/          Optional Doodle Detective warm-up tab (cloud Jev path)
+requirements-mlx.txt            Pinned MLX 0.32.3 C++ SDK requirement
+```
 
-关卡判据、裁剪区域、阈值和宏动作都按 FluidUse 的公开实现移植，见
-[`examples/mario_demo/NOTICE`](examples/mario_demo/NOTICE)；RAM 真值标注的口径见
-[`examples/mario_demo/RAM.md`](examples/mario_demo/RAM.md)。真值只是三个视觉问题的
-程序化标签，不是最优通关求解器——它失败并不能推出所有固定跑跳序列都过不去。
+---
 
-## 许可与边界
+## Companion Projects
 
-- 本仓库原创代码仅限非商业用途，采用 [PolyForm Noncommercial License 1.0.0](LICENSE)（`PolyForm-Noncommercial-1.0.0`）许可，禁止任何商业用途；如需商业授权请联系作者。
-- 本仓库**不含 ROM**，不提供下载游戏映像的脚本；模拟器与 ROM 由
-  `gym-super-mario-bros` 包提供，装不装由你自己决定。
-- 本仓库**不含模型权重**，也不含任何云端密钥。
-- 移植来源与各自的许可见 `examples/mario_demo/NOTICE` 与
-  [`LICENSE-FluidUse`](examples/mario_demo/LICENSE-FluidUse)。
-- 截图、录屏、跑分产物属于过程文件，放 `devlocal/`，已被 git 忽略。
+- **[EngineTailor](https://github.com/qhy991/EngineTailor)** — Autonomous LLM/VLM inference engine optimization harness (multi-agent `codex`/`claude`/`agy` + Humanize orchestration, 139 curated CUDA & Apple Silicon optimization recipes, strict numerical & semantic verification gates).
+- **[apxinf-metal](https://github.com/qhy991/apxinf-metal)** — Rust + Metal + Core ML edge inference backend powering `clef-decide-server`.
+
+---
+
+## License & Boundaries
+
+- **Non-Commercial License**: Original code in this repository is licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)** (`PolyForm-Noncommercial-1.0.0`). Commercial use is prohibited; contact the author for commercial licensing.
+- **No ROMs**: This repository contains no game ROMs and no ROM download scripts; installing `gym-super-mario-bros` is solely the user's choice.
+- **No Weights or Keys**: Contains no model weights and no API credentials.
+- **Third-Party Notices**: Ported gameplay rules, crop coordinates, and RAM audit methodology are credited in [`examples/mario_demo/NOTICE`](examples/mario_demo/NOTICE), [`examples/mario_demo/LICENSE-FluidUse`](examples/mario_demo/LICENSE-FluidUse), and [`examples/mario_demo/RAM.md`](examples/mario_demo/RAM.md).

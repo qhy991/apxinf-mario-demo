@@ -2,7 +2,8 @@
 # One command: build the ApxInf decision server, prepare the Python environment,
 # and start the demo page.
 #
-#   ./run.sh
+#   ./run.sh            # full local Metal + ANE 9B VLM mode
+#   ./run.sh --preview  # 15-second UI preview (emulator + crops + RAM truth, no weights or Rust build)
 #
 # Everything it needs is documented in README.md; every value below can be
 # overridden by an environment variable.
@@ -11,6 +12,23 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$here"
 
+PREVIEW="${MARIO_PREVIEW:-0}"
+for arg in "$@"; do
+    case "$arg" in
+        --preview) PREVIEW=1 ;;
+        -h|--help)
+            echo "Usage: ./run.sh [--preview]" >&2
+            echo "  (default)   Build Rust ApxInf Metal/ANE server and launch local 9B VLM Mario UI" >&2
+            echo "  --preview   Skip Rust/MLX build and 9B weights; launch interactive NES + 3-crop UI" >&2
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg (try --help)" >&2
+            exit 2
+            ;;
+    esac
+done
+
 MODEL="${APXINF_CLEF_MODEL:-$HOME/Models/clef-flash-4bit-b5adbe2}"
 VARIANT="${APXINF_CLEF_VARIANT:-auto}"
 PORT="${MARIO_PORT:-8766}"
@@ -18,10 +36,8 @@ VENV="${MARIO_VENV:-$here/.venv}"
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*" >&2; }
 
-# 1. Python environment: the emulator, the web server, and the MLX C++ SDK the
-#    ApxInf Metal bridge links against. The marker separates "venv exists" from
-#    "its packages are installed", so an interrupted install is retried instead
-#    of being mistaken for a finished one.
+# 1. Python environment: the emulator, the web server, and (unless --preview)
+#    the MLX C++ SDK the ApxInf Metal bridge links against.
 if [ ! -x "$VENV/bin/python" ]; then
     command -v uv >/dev/null || {
         echo "run.sh wants uv (https://docs.astral.sh/uv) to build the venv." >&2
@@ -32,6 +48,19 @@ if [ ! -x "$VENV/bin/python" ]; then
     say "creating $VENV (Python 3.11)"
     uv venv --python 3.11 "$VENV"
 fi
+
+if [ "$PREVIEW" = "1" ]; then
+    if [ ! -f "$VENV/.mario-demo-preview-deps" ] && [ ! -f "$VENV/.mario-demo-deps" ]; then
+        command -v uv >/dev/null || { echo "run.sh needs uv to install into $VENV" >&2; exit 1; }
+        say "installing emulator and web UI (preview mode — no Rust build or 9B weights needed)"
+        uv pip install --python "$VENV/bin/python" -r examples/mario_demo/requirements.txt
+        touch "$VENV/.mario-demo-preview-deps"
+    fi
+    say "preview mode (try RAM truth / random / run policies; switch EN / 中文 in the top-right)"
+    say "open    http://127.0.0.1:$PORT"
+    exec "$VENV/bin/python" examples/mario_demo/server.py --port "$PORT"
+fi
+
 if [ ! -f "$VENV/.mario-demo-deps" ]; then
     command -v uv >/dev/null || { echo "run.sh needs uv to install into $VENV" >&2; exit 1; }
     say "installing the emulator, the web server and the MLX C++ SDK"
