@@ -68,7 +68,7 @@
 
 ### 方式一：15 秒极速预览模式（无需下载 9B 权重，无需编译 Rust）
 
-想先体验互动马里奥网页、观察三张视觉裁剪框，并用「内存真值 / 随机跳 / 只跑不跳」策略试玩？直接跑：
+想先体验互动马里奥网页、观察三张视觉裁剪框，并用「内存真值 / 随机跳 / 只跑不跳」策略试玩？不需要下载模型、不需要编译 Rust —— 首次启动只从 PyPI 拉取模拟器与网页依赖（约 1 分钟）：
 
 ```sh
 git clone https://github.com/qhy991/apxinf-mario-demo.git
@@ -80,6 +80,8 @@ cd apxinf-mario-demo
 
 ### 方式二：一条命令启动完整 9B 本地 Metal + ANE 推理
 
+先一次性下载好模型权重（见[下载模型权重](#下载模型权重)，约 5.8 GiB），然后：
+
 ```sh
 ./run.sh
 ```
@@ -87,24 +89,69 @@ cd apxinf-mario-demo
 打开 **<http://127.0.0.1:8766>**，把策略切到 **ApxInf Clef 本地**，点击「重开」→「自动」（或「单步」）。
 
 首次运行 `run.sh` 会自动完成：
-1. 用 `uv` 创建 `.venv`（Python 3.11），安装 NES 模拟器、Web 服务与 MLX 0.32.3 C++ SDK；
+1. 用 `uv` 创建 `.venv`（Python 3.11；本机没有 Python 时 uv 会自动下载托管版），安装 NES 模拟器、Web 服务与 MLX 0.32.3 C++ SDK；
 2. 编译 Rust 决策服务 `target/release/clef-decide-server`（依赖 [`qhy991/apxinf-metal`](https://github.com/qhy991/apxinf-metal)，首次约需几分钟）；
-3. 启动本地网页 —— 之后全程 **100% 离线**，秒开直连。
+3. 启动本地网页 —— 之后本地 `clef` 推理全程 **100% 离线**，秒开直连。
+
+> `run.sh` **不会**下载模型，只在编译完成后检查权重目录是否存在。所以请在首次运行前先下载好权重，否则会白白等几分钟编译，最后只得到 `no checkpoint at …`。
 
 ### 运行前提
 
 | 项目 | 要求 |
 | --- | --- |
-| 机器 | Apple Silicon Mac（Metal + Core ML / ANE） |
-| 工具 | Xcode Command Line Tools、Rust (`stable`)、[uv](https://docs.astral.sh/uv)（预览模式仅需 `uv`） |
-| 模型权重 | 本地 `Clef Flash 4-bit` 导出目录（默认 `~/Models/clef-flash-4bit-b5adbe2`，可用 `APXINF_CLEF_MODEL` 指定） |
-| 网络 | 仅首次 `cargo build` 需要；编译后完全离线 |
-| ROM 说明 | 由用户自行安装的 `gym-super-mario-bros` 包提供；**本仓库不含、不复制、不分发任何 ROM** |
+| 机器 | Apple Silicon Mac（Metal + Core ML / ANE）；**建议 16 GB 内存** —— 已在 M1 Pro 16 GB 上验证（权重约 5.8 GiB，另需视觉塔激活等运行时内存） |
+| 工具 | Xcode Command Line Tools、Rust (`stable`)、[uv](https://docs.astral.sh/uv)。预览模式仅需 `uv`；无需系统 Python（uv 会安装 3.11） |
+| 模型权重 | `Clef Flash 4-bit` 导出目录 —— 见[下载模型权重](#下载模型权重) |
+| 磁盘 | 预留约 10 GB：权重 5.8 GiB + `.venv` + Rust 编译产物 + 包缓存 |
+| 网络 | **仅首次运行需要**：PyPI（Python 依赖）、crates.io + GitHub（Rust 依赖）、Hugging Face（权重）。之后本地 `clef` 推理完全离线（可选的 `jev` 策略本就是云端） |
+| ROM 说明 | `run.sh` 会安装 `gym-super-mario-bros`，ROM 由该包自带；**本仓库不含、不复制、不分发任何 ROM** |
+
+首次运行前，建议在登录 shell 里核对工具链：
+
+```sh
+xcode-select -p      # → /Library/Developer/CommandLineTools
+rustc --version      # → rustc 1.x
+uv --version
+command -v cargo uv  # 两者都必须打印出路径
+```
+
+> **Shell `PATH`**：`run.sh` 从 `PATH` 调用 `uv` 和 `cargo`，它们通常位于 `~/.local/bin` 与 `~/.cargo/bin`，登录 shell 会自动加入，但 IDE 里开的终端或 `sh -c` 往往不会（表现为 `run.sh: cargo: command not found`）。若上面某条为空：执行 `source "$HOME/.cargo/env"`，并把 `~/.local/bin` 加入 `PATH`。
+
+### 下载模型权重
+
+一次即可，约 5.8 GiB。Demo 运行的是 **Cloudflare Clef Flash 的 4-bit MLX 导出**（[`mlx-community/clef-flash-4bit`](https://huggingface.co/mlx-community/clef-flash-4bit)）—— 正是上文实测成绩所用的那一版。该仓库公开、无需 Hugging Face token，且放在本仓库之外：
+
+```sh
+MODEL_DIR="$HOME/Models/clef-flash-4bit-b5adbe2"
+
+uvx --from huggingface_hub hf download mlx-community/clef-flash-4bit \
+  --revision b5adbe2c3a95200d4bf04a0727c8ec457157d5e1 \
+  --local-dir "$MODEL_DIR"
+
+# ApxInf 要求 preprocessor_config.json 是扁平的图像处理器对象，
+# 而 MLX 导出把同一份契约嵌在 processor_config.json 的 image_processor
+# 字段下，因此解包一次。缺少该文件时模型加载会报：
+# `load: …/preprocessor_config.json: No such file …`
+python3 - <<'PY'
+import json, pathlib
+d = pathlib.Path.home() / "Models" / "clef-flash-4bit-b5adbe2"
+p = json.loads((d / "processor_config.json").read_text())
+(d / "preprocessor_config.json").write_text(
+    json.dumps(p.get("image_processor", p), indent=2) + "\n"
+)
+PY
+```
+
+- 固定 `b5adbe2…` 版本，是因为上文 2.04× 的成绩就是在这些文件上测得的，默认目录名里的后缀正是它。`hf download` 中断后可续传。
+- 想放在别处？`APXINF_CLEF_MODEL=/path/to/export ./run.sh`。目录内需包含 `config.json`、`model-*.safetensors` 分片及 `model.safetensors.index.json`、`joint_head.safetensors` 及 `joint_head_config.json`、`tokenizer.json` 与 `preprocessor_config.json`。
+- **不要**指向原始 bf16 版 [`Cloudflare/clef-flash`](https://huggingface.co/Cloudflare/clef-flash)（约 19 GB）：本 Demo 需要的是 4-bit 导出。
+- 这是唯一与模型有关的联网步骤；NES ROM 来自 `gym-super-mario-bros`，与这里无关。
 
 > **MLX C++ SDK 对齐**：ApxInf 的 Metal 桥接在编译期依赖 MLX 0.32.3 头文件与库（`MLX_ROOT`），运行期需加载同一份 `libmlx.dylib`（`DYLD_LIBRARY_PATH`）。pip 的 `mlx` wheel 已内置全套 SDK（`site-packages/mlx/{include,lib}`），`run.sh` 会自动绑定；如需指定自定义路径：
 > ```sh
 > MLX_ROOT=$(python3 -c 'import mlx, os; print(os.path.dirname(mlx.__file__))') ./run.sh
 > ```
+> `run.sh` 的默认 `MLX_ROOT` 假定它自己创建的 Python 3.11 venv；若 `.venv` 是用其他 Python 版本建的，需要显式指定 `MLX_ROOT`。
 
 ---
 
@@ -150,23 +197,56 @@ flowchart TD
 | `APXINF_DECIDE_TIMEOUT` / `APXINF_LOAD_TIMEOUT` | `180` / `600` s | 单次决策 / 首次加载超时上限 |
 | `APXINF_WORKER_STDERR` | 丢弃 | 可选：将决策进程 stderr 落盘便于排障 |
 | `APXINF_DECIDE_TIMING_FILE` | 不写 | 可选：退出时写出 spawn / ready / 首步响应时间 JSON |
+| `TYPESAFE_API_KEY` | 不设 | 仅云端 Jev 策略（`--policy jev`）与涂鸦热身使用；缺省时回退读取权限为 `0600` 的 `~/.config/typesafe.env`。本地 `clef` 策略绝不读取 |
+| `MARIO_API_LEDGER` | `devlocal/mario-demo/api-ledger.jsonl` | 云端 Jev 路径的文件锁尝试账本（400 次请求上限） |
 
 ---
 
 ## 无头命令行复现一整局
 
-无需打开浏览器，直接命令行跑完整评估并导出逐步 JSON：
+无需打开浏览器，直接命令行跑完整评估并导出逐步 JSON。请先至少跑过一次 `./run.sh`（它会编译出二进制并建好 venv），并手动补上 `run.sh` 会设置的那两个 MLX 路径 —— 二进制没有内嵌 rpath：
 
 ```sh
+# MLX 0.32.3 C++ SDK：`cargo build` 用头文件，运行期加载 libmlx.dylib。
+export MLX_ROOT="$PWD/.venv/lib/python3.11/site-packages/mlx"
+export DYLD_LIBRARY_PATH="$MLX_ROOT/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+
 export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
   --model $HOME/Models/clef-flash-4bit-b5adbe2 --model-variant auto"
 .venv/bin/python examples/mario_demo/evaluate.py \
   --policy clef --seed 0 --max-decisions 25 --out /tmp/clef-run.json
 ```
 
+- 这里最常见的失败就是漏掉 `MLX_ROOT`/`DYLD_LIBRARY_PATH`：`dyld: Library not loaded: @rpath/libmlx.dylib … no LC_RPATH's found`。详见[排障](#排障)。
 - `--policy clef`：本地 ApxInf Metal + ANE 推理
 - `--policy run|random|truth`：三条不调模型的本地对照（只跑 / 固定种子随机 / RAM 内存真值标签）
 - `--policy jev`：可选云端对照（需 `TYPESAFE_API_KEY`，其他策略绝不触发网络请求）
+
+---
+
+## 排障
+
+**`run.sh: cargo: command not found`（或 `uv` 报同样错误）。** 当前 shell 不是登录 shell，`~/.cargo/bin` / `~/.local/bin` 不在 `PATH` 里。执行 `source "$HOME/.cargo/env"`，把 `~/.local/bin` 加入 `PATH`，或新开一个登录 shell；之后 `command -v cargo uv` 必须都能打印出路径。
+
+**`dyld: Library not loaded: @rpath/libmlx.dylib … no LC_RPATH's found`。** `clef-decide-server` 链接时没有写入 rpath，`libmlx.dylib` 来自 venv 里的 `mlx` wheel。`./run.sh` 会替你设置 `DYLD_LIBRARY_PATH`；手动跑二进制或 `evaluate.py` 时，请照[无头命令行复现](#无头命令行复现一整局)先导出这两个变量。
+
+**`cargo build` 在 `apxinf-mlx/build.rs` 处 panic（提示 `MLX_ROOT`）。** 编译需要带 `include/` 与 `lib/` 的 MLX 0.32.3 C++ SDK，直接用 venv 里那份：
+
+```sh
+export MLX_ROOT="$PWD/.venv/lib/python3.11/site-packages/mlx"
+export DYLD_LIBRARY_PATH="$MLX_ROOT/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+cargo build --release --locked --bin clef-decide-server
+```
+
+**`no checkpoint at …`。** 权重目录不存在 —— 按[下载模型权重](#下载模型权重)操作。`run.sh` 是在 Rust 编译**之后**才做这项检查的，所以请先下载。
+
+**`load: …/preprocessor_config.json: No such file or directory`。** 权重目录缺少解包后的图像处理器文件；重新执行[下载模型权重](#下载模型权重)里的那段 `python3`（它会从 `processor_config.json` 派生出该文件）。
+
+**首次 `gpu-ane-columns` 请求看似卡住 60–90 秒。** 属正常：Core ML 会在最初几次请求里编译各层 plan（冷启动约 63–69 秒），之后热缓存直接复用，耗时回落（M1 Pro 上约 2.3–3.4 秒 → ~1.44 秒）。`MARIO_CLEF_WARM_START=1`（默认）只是把**权重加载**挪到「重开」阶段，并不会跳过这段 plan 编译预热。首次加载看 `APXINF_LOAD_TIMEOUT`（默认 600 秒），单次决策看 `APXINF_DECIDE_TIMEOUT`（默认 180 秒）。
+
+**`Port 8766 is already in use`。** 用 `MARIO_PORT=8767 ./run.sh`，或先停掉上一个 server。
+
+**页面提示本地决策进程启动失败。** 把 worker 自己的输出留下来：`APXINF_WORKER_STDERR=/tmp/clef-worker.log ./run.sh`，需要时再加 `APXINF_DECIDE_TIMING_FILE=/tmp/clef-timing.json` 记录 spawn / ready / 首步响应时间。首次冷启动慢时，可调高 `APXINF_DECIDE_TIMEOUT`（默认 180 秒）与 `APXINF_LOAD_TIMEOUT`（默认 600 秒）。
 
 ---
 

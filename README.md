@@ -68,7 +68,7 @@ Measured on M1 Pro with the same weights across 22 distinct obstacle crops (2 ro
 
 ### Option A — 15-Second Interactive UI Preview (No 9B Weights or Rust Build Needed)
 
-Want to try the live NES arcade UI, inspect the 3 vision crops, and run `RAM Ground Truth` / `Random` / `Run Only` policies immediately?
+Want to try the live NES arcade UI, inspect the 3 vision crops, and run `RAM Ground Truth` / `Random` / `Run Only` policies immediately? No model download and no Rust build — the first launch only fetches the emulator and web UI from PyPI (~1 minute).
 
 ```sh
 git clone https://github.com/qhy991/apxinf-mario-demo.git
@@ -80,6 +80,8 @@ Open **<http://127.0.0.1:8766>** (click **`EN` / `中文`** in the top-right to 
 
 ### Option B — Full Local 9B Metal + ANE Inference (One Command)
 
+Download the weights once first (see [Get the Model Weights](#get-the-model-weights) — ~5.8 GiB), then:
+
 ```sh
 ./run.sh
 ```
@@ -87,24 +89,69 @@ Open **<http://127.0.0.1:8766>** (click **`EN` / `中文`** in the top-right to 
 Then open **<http://127.0.0.1:8766>**, select **ApxInf Clef (Local)** under *Policy*, and click **Reset** → **Auto** (or **Step**).
 
 On first run, `./run.sh` automatically:
-1. Creates `.venv` (Python 3.11) via `uv` and installs the NES emulator, web server, and MLX 0.32.3 C++ SDK.
+1. Creates `.venv` with Python 3.11 via `uv` — uv downloads a managed CPython if you don't have one — and installs the NES emulator, web server, and MLX 0.32.3 C++ SDK.
 2. Builds `target/release/clef-decide-server` (links against [`qhy991/apxinf-metal`](https://github.com/qhy991/apxinf-metal); takes a few minutes once).
-3. Starts the local arcade server — **100% offline** from that point on.
+3. Starts the local arcade server — local `clef` inference is **100% offline** from that point on.
+
+> `run.sh` does **not** download the model. It only checks that the checkpoint directory exists (after the build), so fetch the weights before the first run to avoid a several-minute build followed by `no checkpoint at …`.
 
 ### Prerequisites
 
 | Component | Requirement |
 | --- | --- |
-| Machine | Apple Silicon Mac (Metal + Core ML / ANE) |
-| Toolchain | Xcode Command Line Tools, Rust (`stable`), [uv](https://docs.astral.sh/uv) (preview mode only needs `uv`) |
-| Model weights | Local `Clef Flash 4-bit` export directory (default `~/Models/clef-flash-4bit-b5adbe2`, override via `APXINF_CLEF_MODEL`) |
-| Network | First `cargo build` only; fully offline once built |
-| NES ROM | Supplied by `gym-super-mario-bros` when installed by the user. **This repo contains, copies, and distributes no ROMs.** |
+| Machine | Apple Silicon Mac (Metal + Core ML / ANE); **16 GB RAM recommended** — verified on an M1 Pro 16 GB (≈ 5.8 GiB of weights plus vision activations) |
+| Toolchain | Xcode Command Line Tools, Rust (`stable`), [uv](https://docs.astral.sh/uv). Preview mode only needs `uv`; no system Python is required (uv installs 3.11) |
+| Model weights | `Clef Flash 4-bit` export — see [Get the Model Weights](#get-the-model-weights) |
+| Disk | ~10 GB free: weights 5.8 GiB + `.venv` + Rust build + package caches |
+| Network | **First run only**: PyPI (Python deps), crates.io + GitHub (Rust), Hugging Face (weights). After that, local `clef` inference is fully offline (the optional `jev` policy is cloud by design) |
+| NES ROM | `run.sh` installs `gym-super-mario-bros`, which supplies the ROM. **This repo contains, copies, and distributes no ROMs.** |
+
+Verify the toolchain from a login shell before the first run:
+
+```sh
+xcode-select -p      # → /Library/Developer/CommandLineTools
+rustc --version      # → rustc 1.x
+uv --version
+command -v cargo uv  # both must print a path
+```
+
+> **Shell `PATH`**: `run.sh` calls `uv` and `cargo` from `PATH`. They normally live in `~/.local/bin` and `~/.cargo/bin`, which login shells add automatically but IDE-launched terminals and `sh -c` often do not (`run.sh: cargo: command not found`). If a check above is empty: `source "$HOME/.cargo/env"` and put `~/.local/bin` on `PATH`.
+
+### Get the Model Weights
+
+One time, ~5.8 GiB. The demo runs the **4-bit MLX export of Cloudflare's Clef Flash** ([`mlx-community/clef-flash-4bit`](https://huggingface.co/mlx-community/clef-flash-4bit)) — the exact checkpoint the benchmark above was measured with. It is public (no Hugging Face token) and lives outside this repository:
+
+```sh
+MODEL_DIR="$HOME/Models/clef-flash-4bit-b5adbe2"
+
+uvx --from huggingface_hub hf download mlx-community/clef-flash-4bit \
+  --revision b5adbe2c3a95200d4bf04a0727c8ec457157d5e1 \
+  --local-dir "$MODEL_DIR"
+
+# ApxInf reads `preprocessor_config.json` as a flat image-processor object.
+# The MLX export ships the same contract nested under `image_processor` in
+# `processor_config.json`, so unwrap it once. Without this file the model
+# fails to load with `load: …/preprocessor_config.json: No such file …`.
+python3 - <<'PY'
+import json, pathlib
+d = pathlib.Path.home() / "Models" / "clef-flash-4bit-b5adbe2"
+p = json.loads((d / "processor_config.json").read_text())
+(d / "preprocessor_config.json").write_text(
+    json.dumps(p.get("image_processor", p), indent=2) + "\n"
+)
+PY
+```
+
+- The `b5adbe2…` revision is pinned because the 2.04× numbers above were measured on exactly these files; the default directory name encodes it. `hf download` resumes after an interruption.
+- Weights somewhere else? `APXINF_CLEF_MODEL=/path/to/export ./run.sh`. The directory must contain `config.json`, the `model-*.safetensors` shards plus `model.safetensors.index.json`, `joint_head.safetensors` plus `joint_head_config.json`, `tokenizer.json`, and `preprocessor_config.json`.
+- Do **not** point at the original bf16 [`Cloudflare/clef-flash`](https://huggingface.co/Cloudflare/clef-flash) (~19 GB): this demo expects the 4-bit export.
+- This download is the only model-related network step; the NES ROM comes from `gym-super-mario-bros`, not from here.
 
 > **MLX C++ SDK matching**: ApxInf's Metal bridge compiles against MLX 0.32.3 headers/libs (`MLX_ROOT`) and loads `libmlx.dylib` at runtime (`DYLD_LIBRARY_PATH`). Because the pip `mlx` wheel bundles both (`site-packages/mlx/{include,lib}`), `run.sh` wires them automatically. To point at a custom MLX install:
 > ```sh
 > MLX_ROOT=$(python3 -c 'import mlx, os; print(os.path.dirname(mlx.__file__))') ./run.sh
 > ```
+> `run.sh`'s default `MLX_ROOT` assumes the Python 3.11 venv it creates; a `.venv` made with another Python version needs an explicit `MLX_ROOT`.
 
 ---
 
@@ -150,23 +197,56 @@ Under the default `separate` protocol, each question sees only its own UUID-tagg
 | `APXINF_DECIDE_TIMEOUT` / `APXINF_LOAD_TIMEOUT` | `180` / `600` s | Per-decision and initial load timeouts |
 | `APXINF_WORKER_STDERR` | discarded | Optional file path for worker stderr diagnostics |
 | `APXINF_DECIDE_TIMING_FILE` | unset | Optional JSON path recording spawn / ready / first-decision timings |
+| `TYPESAFE_API_KEY` | unset | Cloud Jev policy (`--policy jev`) and drawing-game warm-up only; falls back to `~/.config/typesafe.env` (mode `0600`). Never read by the local `clef` policy |
+| `MARIO_API_LEDGER` | `devlocal/mario-demo/api-ledger.jsonl` | File-locked attempt ledger for the cloud Jev path (400-request cap) |
 
 ---
 
 ## Headless CLI Reproduction
 
-Run a full unattended episode without opening a browser:
+Run a full unattended episode without opening a browser. Run this after at least one `./run.sh` (which builds the binary and creates the venv), and carry the same MLX paths `run.sh` sets — the binary has no embedded rpath:
 
 ```sh
+# MLX 0.32.3 C++ SDK: headers for `cargo build`, libmlx.dylib at runtime.
+export MLX_ROOT="$PWD/.venv/lib/python3.11/site-packages/mlx"
+export DYLD_LIBRARY_PATH="$MLX_ROOT/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+
 export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
   --model $HOME/Models/clef-flash-4bit-b5adbe2 --model-variant auto"
 .venv/bin/python examples/mario_demo/evaluate.py \
   --policy clef --seed 0 --max-decisions 25 --out /tmp/clef-run.json
 ```
 
+- Missing `MLX_ROOT`/`DYLD_LIBRARY_PATH` is the usual failure here: `dyld: Library not loaded: @rpath/libmlx.dylib … no LC_RPATH's found`. See [Troubleshooting](#troubleshooting).
 - `--policy clef`: local ApxInf Metal/ANE worker
 - `--policy run|random|truth`: zero-model baselines (run only / seeded random / RAM ground-truth labels)
 - `--policy jev`: optional cloud comparison (requires `TYPESAFE_API_KEY`; never called by any other policy)
+
+---
+
+## Troubleshooting
+
+**`run.sh: cargo: command not found` (or the same for `uv`).** Your shell is not a login shell, so `~/.cargo/bin` / `~/.local/bin` are not on `PATH`. Run `source "$HOME/.cargo/env"`, add `~/.local/bin` to `PATH`, or start a new login shell; then `command -v cargo uv` must both print a path.
+
+**`dyld: Library not loaded: @rpath/libmlx.dylib … no LC_RPATH's found`.** `clef-decide-server` is linked without an rpath; `libmlx.dylib` comes from the `mlx` wheel in the venv. `./run.sh` sets `DYLD_LIBRARY_PATH` for you — when running the binary or `evaluate.py` by hand, export it exactly as in [Headless CLI Reproduction](#headless-cli-reproduction).
+
+**`cargo build` panics in `apxinf-mlx/build.rs` (`MLX_ROOT` …).** The build needs an MLX 0.32.3 C++ SDK with `include/` and `lib/`. Use the one in the venv:
+
+```sh
+export MLX_ROOT="$PWD/.venv/lib/python3.11/site-packages/mlx"
+export DYLD_LIBRARY_PATH="$MLX_ROOT/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+cargo build --release --locked --bin clef-decide-server
+```
+
+**`no checkpoint at …`.** The weights are missing — follow [Get the Model Weights](#get-the-model-weights). `run.sh` performs this check after the Rust build, so download first.
+
+**`load: …/preprocessor_config.json: No such file or directory`.** The checkpoint directory is missing the unwrapped image-processor file; re-run the `python3` step in [Get the Model Weights](#get-the-model-weights) (it derives the file from `processor_config.json`).
+
+**First `gpu-ane-columns` request seems stuck for ~60–90 s.** Expected: Core ML compiles the layer plans during the first few requests (~63–69 s cold), then the warm cache is reused and latency settles (~2.3–3.4 s → ~1.44 s on M1 Pro). `MARIO_CLEF_WARM_START=1` (default) moves the *weight load* to Reset; it does not skip this plan-compile warm-up. `APXINF_LOAD_TIMEOUT` (default 600 s) covers the initial load, `APXINF_DECIDE_TIMEOUT` (default 180 s) each decision.
+
+**`Port 8766 is already in use`.** `MARIO_PORT=8767 ./run.sh`, or stop the previous server.
+
+**The page says the local worker failed.** Capture the worker's own output: `APXINF_WORKER_STDERR=/tmp/clef-worker.log ./run.sh`, and optionally `APXINF_DECIDE_TIMING_FILE=/tmp/clef-timing.json` for spawn/ready/first-decision timings. On a cold first decision, raise `APXINF_DECIDE_TIMEOUT` (default 180 s) and `APXINF_LOAD_TIMEOUT` (default 600 s).
 
 ---
 

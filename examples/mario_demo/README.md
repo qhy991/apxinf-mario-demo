@@ -115,7 +115,13 @@ API失败未返回usage时，不能从本机判断其是否计费；账本保留
 ApxInf 的 Metal 后端。后端只需要键盘输入，不需要 GPU 之外的服务。
 
 ```sh
-cargo build --release --bin clef-decide-server   # MLX_ROOT 由根 README 说明
+# MLX 0.32.3 C++ SDK：cargo build 需要头文件，运行期需要 libmlx.dylib。
+# 二者都由根 README 快速上手里 run.sh 建好的 venv 提供；忘记导出时，
+# 编译会在 build.rs 处 panic，运行会报 dyld: @rpath/libmlx.dylib …。
+export MLX_ROOT="$PWD/.venv/lib/python3.11/site-packages/mlx"
+export DYLD_LIBRARY_PATH="$MLX_ROOT/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+
+cargo build --release --locked --bin clef-decide-server
 export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
   --model <checkpoint> --model-variant reference --model-name metal_clef"
 export DECISION_BACKEND=clef
@@ -123,7 +129,12 @@ export DECISION_BACKEND=clef
   --policy clef --out devlocal/mario-demo/clef-local
 ```
 
-`<checkpoint>` 是 `config.json`、`joint_head.safetensors` 和分词器所在的目录。首个 `ready`
+`<checkpoint>` 是权重目录：需含 `config.json`、`joint_head_config.json`、
+`joint_head.safetensors`、`model-*.safetensors` 分片及索引、`tokenizer.json`，
+以及 `preprocessor_config.json`。权重本身不在仓库内，按根 README
+[下载模型权重](../../README.zh-CN.md#下载模型权重)获取（`hf download` 得到的
+MLX 导出只带 `processor_config.json`，其 `image_processor` 字段需按根 README
+说明解包成 `preprocessor_config.json`，否则加载会报该文件不存在）。首个 `ready`
 行在权重加载完成后打印，`APXINF_LOAD_TIMEOUT` 默认 600 秒。每次决策的 `latency_ms` 从解码
 图片开始计时，与基准一致。`--model-variant reference` 在任何 Metal 架构上都能运行；
 `auto` 只在通过质量门槛的架构上选择优化组合。三题一次请求时每道题都会看到三张图，因此
