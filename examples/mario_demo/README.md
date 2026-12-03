@@ -140,6 +140,29 @@ MLX 导出只带 `processor_config.json`，其 `image_processor` 字段需按根
 `auto` 只在通过质量门槛的架构上选择优化组合。三题一次请求时每道题都会看到三张图，因此
 `clef_local.py` 默认 `separate`：三道题、三次请求，每张图只回答它自己的问题。
 
+### 复现 ANE+GPU 头条数字（single + 调优 profile）
+
+当初的头条数字（M1 Pro 单决策约 1.9 秒、39 步通关）来自 **single 合并单图协议**
+——每决策 1 张 96×80 宽裁图、1 次请求 —— 加 `v035` 调优 profile，而不是上面
+`evaluate.py` 默认的 3 裁图 `separate` 路径；后者每决策 3 倍视觉输入，物理上到不了
+1.9 秒。同目录的 `mario_bench.py` 是那套 harness 的移植，profile 在 `profiles/`：
+
+```sh
+export MLX_ROOT="$PWD/.venv/lib/python3.11/site-packages/mlx"
+export DYLD_LIBRARY_PATH="$MLX_ROOT/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
+  --model $HOME/Models/clef-flash-4bit-b5adbe2 --model-variant gpu-ane-columns"
+
+.venv/bin/python examples/mario_demo/mario_bench.py --mode all
+```
+
+`--mode all` 依次打 `single` / `joint` / `separate` 延迟探针，再用 `v035`、`v042`
+跑整局（均用 `single` 协议）。`v035` 的 run=4 帧、分题阈值与 `jump-short`/`wait`
+由 `apply_config` 装进 bridge；`profiles/*.json` 里的 `metrics` 是 11 月调优机的
+记录，本机结果以 `mario_bench.py` 当次打印为准。步幅与阈值是按机器调的
+（`v042` 在 M1 Pro 上曾死于 x=2764），换机器请复核 profile。`single` 的合并裁图
+没有 RAM 标签，所以「内存真值」策略不能与它同用。
+
 ## 兼容性
 
 `DECISION_BACKEND=d3` 现在会明确报“尚未接入”，没有部署替代模型。

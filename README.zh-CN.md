@@ -85,6 +85,32 @@ export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
 
 ⚠ *M2 Air —— 无风扇机器上的温漂大于组合之间的差异。2026-12-02 刚重启后，reference（`auto`）整局测得 8,958 ms/决策；连续跑约 18 分钟 GPU + ANE 局之后，同一二进制、同一组合测得 24,232 ms/决策（2.7×），中间的 GPU + ANE 手臂约 13.2 s。为此启动过 A/C/C/A 交错对照（每臂 5 决策、臂间冷却 120 s、起始冷却 12 分钟），但因同一台机器上另一个会话正在批量 `rm -rf`，load average 冲到 19–69，所有手臂数据作废，已中止。要在 Air 上比较 ANE 与 reference，须等机器空闲重跑配对对照。更轻的合并单图 harness（每决策 1 张 96×80 图、1 次请求）在 11 月测得同一 M2 GPU + ANE 路径约 2.9 s/决策；阈值与步幅配置因机器而异（M2 宜 `run=3`，M1 Pro 宜 `run=4`），换机器必须重新确认。*
 
+#### 复现头条数字（single 合并单图）
+
+上文头条表是**调优过的 single 合并单图配置**（`vision=single`：每决策 1 张 96×80 宽裁图、1 次请求，`v035` 步幅与阈值）—— 与「已验证硬件」表默认的 3 裁图协议不是同一个负载，后者每决策 3 倍视觉输入。仓库已把这套 harness 移植为 [`examples/mario_demo/mario_bench.py`](examples/mario_demo/mario_bench.py)，记录的 profile 在 [`examples/mario_demo/profiles/`](examples/mario_demo/profiles/)：
+
+```sh
+export MLX_ROOT="$PWD/.venv/lib/python3.11/site-packages/mlx"
+export DYLD_LIBRARY_PATH="$MLX_ROOT/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
+  --model $HOME/Models/clef-flash-4bit-b5adbe2 --model-variant gpu-ane-columns"
+# 若改用 evaluate.py：另设 MARIO_VISION_MODE=single MARIO_CLEF_PROTOCOL=single
+
+.venv/bin/python examples/mario_demo/mario_bench.py --mode all
+```
+
+`--mode all` 依次打 `single` / `joint` / `separate` 延迟探针，再用 `v035`、`v042` 跑整局
+（均 `single` 协议）。2026-12-03 用 Demo 自带 harness 实测：
+
+| 机器 | `v035` 整局 | `single` 探针 | 条件 |
+| --- | --- | ---: | --- |
+| **M1 Pro** | 39 步 · x=3161 · **通关** · 110.8 s · 2,917 ms/决策 | 2,132 ms | 负载中等，机身因整早连续跑局已预热 |
+| **M4**（mini） | 39 步 · x=3161 · score 800 · **通关** · **86.5 s** · **2,214 ms/决策** | 2,196 ms | 空闲（load 1.3），有风扇 |
+| **M2**（Air） | 39 步 · x=3161 · **通关** · 391.2 s · 8,961 ms/决策 | 8,247 ms | load 18→50（Spotlight 正在为一次批量删除重建索引） |
+| *2026-11-06 记录* | *39 步 · 通关 · 98.1 s · 1,838 ms* | *1,891 ms* | *调优机* |
+
+**三颗芯片都复现了整局通关**；记录中的延迟由空闲短测复现（M1 Pro 2,132 ms vs 记录 1,891；此前 M2 空闲短测 3,106 ms vs 记录 ~2,985），而 39 步整局跟随机身温度与系统负载变化 —— 空闲有风的 M4 只用 **86.5 s，比记录的 98.1 s 还快**。Profile 是按机器调的：`v035` 是通关 profile；`v042` 今天在三台机器上都死于 x=1964–2764（11 月它在 M1 Pro 上就死于 x=2764）。
+
 ---
 
 ## 快速上手
@@ -216,7 +242,11 @@ flowchart TD
 | `MARIO_VENV` | `.venv` | Python 虚拟环境路径 |
 | `MLX_ROOT` | venv 中的 `mlx` | MLX 0.32.3 C++ SDK 目录（`include/` + `lib/`） |
 | `MARIO_CLEF_WARM_START` | `1` | 重开时即预热权重，避免首步背负加载延迟 |
-| `MARIO_CLEF_PROTOCOL` | `separate` | `separate`（单图单问 × 3）或 `joint`（三图合一次） |
+| `MARIO_CLEF_PROTOCOL` | `separate` | `separate`（单图单问 × 3）· `joint`（三图合一次）· `single`（一张合并图、三问一次请求） |
+| `MARIO_VISION_MODE` | `separate` | `single` 会加上 single 协议所需的宽裁图 `all`（须在 bridge 导入前设置；`mario_bench.py` 改由 profile 设置） |
+| `MARIO_CROP_<NAME>` | 各题默认 | 该题裁图窗口的 `dx,width` 覆盖 |
+| `MARIO_SHORT_JUMP_FRAMES` / `MARIO_SHORT_JUMP_TAIL_FRAMES` | 不设 | 增加调优 profile 使用的 `jump-short` 固定动作 |
+| `MARIO_WAIT_FRAMES` | 不设 | 增加调优 profile 使用的 `wait` 固定动作 |
 | `APXINF_DECIDE_TIMEOUT` / `APXINF_LOAD_TIMEOUT` | `180` / `600` s | 单次决策 / 首次加载超时上限 |
 | `APXINF_WORKER_STDERR` | 丢弃 | 可选：将决策进程 stderr 落盘便于排障 |
 | `APXINF_DECIDE_TIMING_FILE` | 不写 | 可选：退出时写出 spawn / ready / 首步响应时间 JSON |
@@ -287,6 +317,8 @@ Cargo.toml                      唯一引擎依赖：qhy991/apxinf-metal (mlx, c
 src/bin/clef-decide-server.rs   常驻本地 JSONL 决策进程
 assets/                         中英双语 M1 Pro 同屏对比动图与成绩卡片
 examples/mario_demo/            NES 桥接、中英双语街机网页、本地/云端后端、评估脚本与单测
+examples/mario_demo/mario_bench.py   调优延迟/整局 harness（single/joint/separate）+ 记录的 profiles
+examples/mario_demo/profiles/        调优 profile（v035 可通关；`metrics` 为 11 月调优机的记录）
 examples/drawing_game/          可选热身页「涂鸦侦探」（云端 Jev 路径）
 requirements-mlx.txt            MLX 0.32.3 C++ SDK 版本锚
 ```

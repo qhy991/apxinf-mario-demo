@@ -85,6 +85,31 @@ export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
 
 ⚠ *M2 Air — on the fanless machine the thermal drift is larger than the composition difference. Right after the 2026-12-02 reboot a reference (`auto`) episode measured 8,958 ms/decision; after ~18 minutes of continuous GPU + ANE episodes the same binary and composition measured 24,232 ms/decision (2.7×), with the GPU + ANE arms in between at ~13.2 s. An interleaved A/C/C/A check (5-decision arms, 2-minute cooldowns, 12-minute initial cooldown) was started but aborted — a concurrent bulk `rm -rf` on the same machine pushed the load average to 19–69 and invalidated every arm. Re-run the paired check on an idle Air before drawing an ANE-vs-reference conclusion there. With the cheaper merged single-crop harness (one 96×80 image and one request per decision) the same M2 GPU + ANE path measured ~2.9 s/decision in November; threshold/step profiles are machine-specific (M2 prefers `run=3`, M1 Pro `run=4`) and must be re-confirmed per machine.*
 
+#### Reproducing the headline (single-crop) numbers
+
+The headline table above is the **tuned single-crop** configuration (`vision=single`: one wide 96×80 crop, one request per decision, `v035` moves/thresholds) — a different, lighter workload than the Verified Hardware table's default 3-crop protocol. The repository ships that harness as [`examples/mario_demo/mario_bench.py`](examples/mario_demo/mario_bench.py) with the recorded profiles in [`examples/mario_demo/profiles/`](examples/mario_demo/profiles/):
+
+```sh
+export MLX_ROOT="$PWD/.venv/lib/python3.11/site-packages/mlx"
+export DYLD_LIBRARY_PATH="$MLX_ROOT/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
+  --model $HOME/Models/clef-flash-4bit-b5adbe2 --model-variant gpu-ane-columns"
+# for evaluate.py instead: also export MARIO_VISION_MODE=single MARIO_CLEF_PROTOCOL=single
+
+.venv/bin/python examples/mario_demo/mario_bench.py --mode all
+```
+
+`--mode all` probes `single` / `joint` / `separate` latency, then plays `v035` and `v042` (`single` vision). Measured 2026-12-03 with the demo's own harness:
+
+| Machine | `v035` play | `single` probe | Conditions |
+| --- | --- | ---: | --- |
+| **M1 Pro** | 39 decisions · x=3161 · **flag** · 110.8 s · 2,917 ms/decision | 2,132 ms | moderate load, heat-soaked from a morning of episodes |
+| **M4** (mini) | 39 decisions · x=3161 · score 800 · **flag** · **86.5 s** · **2,214 ms/decision** | 2,196 ms | idle (load 1.3), fan-cooled |
+| **M2** (Air) | 39 decisions · x=3161 · **flag** · 391.2 s · 8,961 ms/decision | 8,247 ms | load 18→50 (Spotlight re-indexing after a mass deletion) |
+| *Recorded 2026-11-06* | *39 decisions · flag · 98.1 s · 1,838 ms* | *1,891 ms* | *tuning machine* |
+
+The **full-clear outcome reproduces on all three chips**; the recorded latency is matched by short idle probes (M1 Pro 2,132 ms vs 1,891 recorded; an earlier idle M2 burst measured 3,106 ms vs ~2,985 recorded), while a 39-decision episode tracks thermal and system load — the idle, fan-cooled M4 finished in **86.5 s, faster than the recorded 98.1 s**. Profiles are machine-tuned: `v035` is the flagging profile; `v042` died at x=1964–2764 on every machine today (it had already died at x=2764 on the M1 Pro in November).
+
 ---
 
 ## Quick Start
@@ -216,7 +241,11 @@ Under the default `separate` protocol, each question sees only its own UUID-tagg
 | `MARIO_VENV` | `.venv` | Python virtualenv path |
 | `MLX_ROOT` | venv `mlx` pkg | MLX 0.32.3 C++ SDK root (`include/` + `lib/`) |
 | `MARIO_CLEF_WARM_START` | `1` | Preload weights on Reset so decision #1 doesn't pay load time |
-| `MARIO_CLEF_PROTOCOL` | `separate` | `separate` (1 crop/req × 3) or `joint` (3 crops in 1 req) |
+| `MARIO_CLEF_PROTOCOL` | `separate` | `separate` (1 crop/req × 3) · `joint` (3 crops in 1 req) · `single` (1 merged crop, 3 questions in 1 req) |
+| `MARIO_VISION_MODE` | `separate` | `single` adds the wide `all` crop the single protocol needs (set before the bridge imports; `mario_bench.py` sets it from the profile instead) |
+| `MARIO_CROP_<NAME>` | per-question default | `dx,width` override for that question's crop window |
+| `MARIO_SHORT_JUMP_FRAMES` / `MARIO_SHORT_JUMP_TAIL_FRAMES` | unset | add a `jump-short` fixed move, used by the tuned profiles |
+| `MARIO_WAIT_FRAMES` | unset | add a `wait` fixed move, used by the tuned profiles |
 | `APXINF_DECIDE_TIMEOUT` / `APXINF_LOAD_TIMEOUT` | `180` / `600` s | Per-decision and initial load timeouts |
 | `APXINF_WORKER_STDERR` | discarded | Optional file path for worker stderr diagnostics |
 | `APXINF_DECIDE_TIMING_FILE` | unset | Optional JSON path recording spawn / ready / first-decision timings |
@@ -287,6 +316,8 @@ Cargo.toml                      Single engine dependency: qhy991/apxinf-metal (m
 src/bin/clef-decide-server.rs   Persistent local JSONL decision server
 assets/                         Bilingual EN/ZH side-by-side GIFs and benchmark cards
 examples/mario_demo/            NES bridge, bilingual EN/ZH web UI, local/cloud backends, evaluator, tests
+examples/mario_demo/mario_bench.py   Tuned latency/play harness (single/joint/separate) over the recorded profiles
+examples/mario_demo/profiles/        Tuned profiles (v035 clears World 1-1; `metrics` are the November tuning run)
 examples/drawing_game/          Optional Doodle Detective warm-up tab (cloud Jev path)
 requirements-mlx.txt            Pinned MLX 0.32.3 C++ SDK requirement
 ```
