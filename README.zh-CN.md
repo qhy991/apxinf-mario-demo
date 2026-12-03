@@ -173,7 +173,9 @@ command -v cargo uv  # 两者都必须打印出路径
 ```sh
 MODEL_DIR="$HOME/Models/clef-flash-4bit-b5adbe2"
 
-uvx --from huggingface_hub hf download mlx-community/clef-flash-4bit \
+# --with socksio：部分机器把 ALL_PROXY 设成 SOCKS 地址，hf CLI 的 httpx
+# 客户端在这些机器上必须有 socksio 才能构造（即使实际流量走 HTTP 代理）。
+uvx --with socksio --from huggingface_hub hf download mlx-community/clef-flash-4bit \
   --revision b5adbe2c3a95200d4bf04a0727c8ec457157d5e1 \
   --local-dir "$MODEL_DIR"
 
@@ -284,6 +286,8 @@ export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
 **链接阶段报 `tapi error: malformed file` / `unknown architecture arm64e.x1`**（编译 `nes-py` 或任意 `apxinf-*` build script 时）。只装了 Command Line Tools、没有完整 Xcode 的 Mac，自带的 `ld`（ld-1267）比当前 SDK 旧：macOS 27 SDK 的 `.tbd` 用到了它不认识的 `arm64e.x1` 架构。`./run.sh` 现在会自己探一次真实链接，失败就回退到 `ld` 能处理的最新 SDK（通常是 `MacOSX26.5.sdk`），照常跑即可；手动 cargo 编译时才需要显式写 `SDKROOT=…`。仍建议装推荐更新（`softwareupdate --list` 后执行 `sudo softwareupdate --install "Command Line Tools for Xcode 27.2-27.2"`）—— 不装的话该机每次编译都要付回退的代价。
 
 **`cargo` 拉取 registry 时卡死：`transfer too slow: failed to transfer more than 10 bytes in 30s` / `Empty reply from server`。** Rust 编译必须访问 `index.crates.io` 与 `static.crates.io`；在部分企业 VPN / 代理下，即使 `curl https://github.com` 正常，这两个域名的传输也会挂住。先试 `CARGO_HTTP_MULTIPLEXING=false CARGO_HTTP_TIMEOUT=300 CARGO_NET_RETRY=10 ./run.sh`（强制 HTTP/1.1），或在 `~/.cargo/config.toml` 里配置 crates.io 镜像（`rsproxy.cn` 或单位镜像），或换一个能直连 crates.io 的网络。Python 侧不依赖 crates.io，只有 Rust 这一步需要。这类卡死是网络与时段问题，不是芯片能力问题：M2 测试机上 2026-12-02 卡了几个小时，同一台机器第二天就把钉住的版本正常编了出来。若某台机器仍然编不了，用另一台同系统 Apple Silicon Mac 编出的 `clef-decide-server` 可以直接在本机运行（硬件说明里 2026-12-02 的 reference 测量就是这样来的）。
+
+**`hf download` 报 `Using SOCKS proxy, but the 'socksio' package is not installed`。** 你的 shell 把 `ALL_PROXY` / `all_proxy` 设成了 `socks5://…` 地址；`hf` CLI 的 httpx 客户端在这些机器上必须有 `socksio` 才能启动，即便实际流量走 HTTP 代理。改用[下载模型权重](#下载模型权重)里的 `--with socksio` 写法；若同时配置了 HTTP(S) 代理，也可以直接去掉 SOCKS 变量（`env -u ALL_PROXY uvx …`）。
 
 **worker 打印 `Clef: no optimized composition is qualified on "applegpu_g14g"` / `"applegpu_g16g"`（或类似内容）。** 在本 Demo 钉住的版本上属预期：`auto` 不会选择任何 ANE 组合（见变体说明）。改设 `APXINF_CLEF_VARIANT=gpu-ane-columns`；若此时 GPU + ANE 反而比 `auto` 慢，多半是无风扇机器正在降频 —— 见[已验证硬件](#已验证硬件)的散热说明。
 

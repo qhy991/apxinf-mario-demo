@@ -172,7 +172,9 @@ One time, ~5.8 GiB. The demo runs the **4-bit MLX export of Cloudflare's Clef Fl
 ```sh
 MODEL_DIR="$HOME/Models/clef-flash-4bit-b5adbe2"
 
-uvx --from huggingface_hub hf download mlx-community/clef-flash-4bit \
+# --with socksio: some machines export ALL_PROXY as a SOCKS URL, and the hf
+# CLI's httpx client needs socksio just to start on those hosts.
+uvx --with socksio --from huggingface_hub hf download mlx-community/clef-flash-4bit \
   --revision b5adbe2c3a95200d4bf04a0727c8ec457157d5e1 \
   --local-dir "$MODEL_DIR"
 
@@ -283,6 +285,8 @@ export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
 **Link fails with `tapi error: malformed file` / `unknown architecture arm64e.x1`** (while building `nes-py` or an `apxinf-*` build script). Command Line Tools-only Macs (no full Xcode) ship an `ld` (ld-1267) older than the active SDK: the macOS 27 `.tbd` files reference `arm64e.x1`, which it does not understand. `./run.sh` detects this (it probes the real link) and falls back to the newest SDK `ld` can handle — normally `MacOSX26.5.sdk` — so the command above just works; the explicit `SDKROOT=…` form is only needed when building cargo by hand. Install the recommended update anyway (`softwareupdate --list`, then `sudo softwareupdate --install "Command Line Tools for Xcode 27.2-27.2"`): without it every build on that machine pays the fallback.
 
 **`cargo` stalls on the registry: `transfer too slow: failed to transfer more than 10 bytes in 30s` / `Empty reply from server`.** The Rust build must reach `index.crates.io` and `static.crates.io`; on some corporate VPNs and proxies those transfers hang even though `curl https://github.com` works. Try `CARGO_HTTP_MULTIPLEXING=false CARGO_HTTP_TIMEOUT=300 CARGO_NET_RETRY=10 ./run.sh` (forces HTTP/1.1), configure a crates.io mirror in `~/.cargo/config.toml` (`rsproxy.cn` or a university mirror), or build from a network that can reach crates.io. The Python side does not need crates.io — only the Rust step does. These stalls are network and time-of-day, not chip capability: on the M2 test machine they persisted for hours on 2026-12-02, and the same machine built the pinned revision normally the next day. If a machine still cannot build, a `clef-decide-server` binary built on another Apple Silicon Mac with the same OS runs unchanged there (that is how the 2026-12-02 reference measurements behind the hardware notes were produced).
+
+**`hf download` fails with `Using SOCKS proxy, but the 'socksio' package is not installed`.** Your shell exports `ALL_PROXY` / `all_proxy` as a `socks5://…` URL; the `hf` CLI's httpx client needs `socksio` to start on those hosts even when an HTTP proxy handles the traffic. Use the `--with socksio` form from [Get the Model Weights](#get-the-model-weights), or unset the SOCKS variable when an HTTP(S) proxy is also configured (`env -u ALL_PROXY uvx …`).
 
 **Worker logs `Clef: no optimized composition is qualified on "applegpu_g14g"` / `"applegpu_g16g"` (or similar).** Expected at the rev this demo pins: `auto` never selects an ANE composition (see the variant notes). Set `APXINF_CLEF_VARIANT=gpu-ane-columns`; if GPU + ANE is *slower* than `auto` there, you are likely on a fanless machine — see the thermal note in [Verified Hardware](#verified-hardware).
 
