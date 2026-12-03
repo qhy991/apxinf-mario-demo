@@ -61,6 +61,65 @@ if [ "$PREVIEW" = "1" ]; then
     exec "$VENV/bin/python" examples/mario_demo/server.py --port "$PORT"
 fi
 
+# 2. Fail fast on a missing checkpoint, and prepare the image-processor file
+#    ApxInf loads. Preview mode above never reaches this; cargo does not run
+#    before it, so a wrong APXINF_CLEF_MODEL costs seconds, not a full build.
+[ -d "$MODEL" ] || {
+    echo "no checkpoint at $MODEL" >&2
+    echo "Download the Clef Flash 4-bit export first — see 'Get the Model Weights'" >&2
+    echo "in README.md, or point APXINF_CLEF_MODEL at an existing export." >&2
+    exit 1
+}
+if [ ! -f "$MODEL/preprocessor_config.json" ]; then
+    if [ -f "$MODEL/processor_config.json" ]; then
+        say "deriving $MODEL/preprocessor_config.json from processor_config.json"
+        if ! "$VENV/bin/python" - "$MODEL" <<'PY'
+import json, pathlib, sys
+d = pathlib.Path(sys.argv[1])
+p = json.loads((d / "processor_config.json").read_text())
+(d / "preprocessor_config.json").write_text(
+    json.dumps(p.get("image_processor", p), indent=2) + "\n")
+PY
+        then
+            echo "could not write $MODEL/preprocessor_config.json" >&2
+            echo "(is the checkpoint directory read-only?)" >&2
+            exit 1
+        fi
+    else
+        echo "note: $MODEL has neither preprocessor_config.json nor processor_config.json;" >&2
+        echo "      the model will fail to load. See README.md 'Get the Model Weights'." >&2
+    fi
+fi
+
+# 3. Command Line Tools-only Macs can ship an ld older than the active SDK:
+#    the macOS 27 .tbd archives reference arm64e.x1, which ld-1267 refuses to
+#    parse (nes-py and every apxinf-* build script then fail to link). Probe
+#    the real link and, if it fails, fall back to the newest SDK that ld can
+#    handle. An SDKROOT set by the caller always wins.
+if [ -z "${SDKROOT:-}" ]; then
+    devdir=$(xcode-select -p 2>/dev/null || true)
+    sdk=$(xcrun --show-sdk-path 2>/dev/null || true)
+    if [ -n "$devdir" ] && [ -n "$sdk" ] \
+       && grep -q 'arm64e.x1' "$sdk/usr/lib/libSystem.tbd" 2>/dev/null; then
+        probe=$(mktemp -t apxinf-sdk-probe)
+        if printf 'int main(void){return 0;}\n' | xcrun cc -x c - -o "$probe" >/dev/null 2>&1; then
+            :
+        else
+            fallback=$(ls -1d "$devdir"/SDKs/MacOSX*.sdk 2>/dev/null | sort -r | while IFS= read -r cand; do
+                grep -q 'arm64e.x1' "$cand/usr/lib/libSystem.tbd" 2>/dev/null || { echo "$cand"; break; }
+            done || true)
+            if [ -n "$fallback" ]; then
+                export SDKROOT="$fallback"
+                say "ld in $(basename "$devdir") cannot link the active SDK ($sdk); using SDKROOT=$SDKROOT"
+            else
+                echo "warning: the installed ld cannot link the active SDK and no fallback SDK exists." >&2
+                echo "Install the Command Line Tools update — see README.md Troubleshooting." >&2
+            fi
+        fi
+        rm -f "$probe"
+    fi
+fi
+
 if [ ! -f "$VENV/.mario-demo-deps" ]; then
     command -v uv >/dev/null || { echo "run.sh needs uv to install into $VENV" >&2; exit 1; }
     say "installing the emulator, the web server and the MLX C++ SDK"
@@ -70,7 +129,7 @@ if [ ! -f "$VENV/.mario-demo-deps" ]; then
     touch "$VENV/.mario-demo-deps"
 fi
 
-# 2. MLX C++ SDK paths. MLX_ROOT needs include/ and lib/; the pip wheel has both.
+# 4. MLX C++ SDK paths. MLX_ROOT needs include/ and lib/; the pip wheel has both.
 export MLX_ROOT="${MLX_ROOT:-$VENV/lib/python3.11/site-packages/mlx}"
 [ -d "$MLX_ROOT/include" ] && [ -d "$MLX_ROOT/lib" ] || {
     echo "MLX_ROOT=$MLX_ROOT has no include/ and lib/ directories." >&2
@@ -80,17 +139,11 @@ export MLX_ROOT="${MLX_ROOT:-$VENV/lib/python3.11/site-packages/mlx}"
 }
 export DYLD_LIBRARY_PATH="$MLX_ROOT/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 
-# 3. The decision server. First build takes a few minutes (ApxInf's Metal crate).
+# 5. The decision server. First build takes a few minutes (ApxInf's Metal crate).
 say "building target/release/clef-decide-server"
 cargo build --release --locked --bin clef-decide-server
 
-[ -d "$MODEL" ] || {
-    echo "no checkpoint at $MODEL" >&2
-    echo "Point APXINF_CLEF_MODEL at a Clef Flash 4-bit export (see README.md)." >&2
-    exit 1
-}
-
-# 4. The page spawns this command for the `clef` policy; it never touches the
+# 6. The page spawns this command for the `clef` policy; it never touches the
 #    cloud. Warm start loads the weights when the page resets, so the first step
 #    is not the one that pays for it.
 export APXINF_DECIDE_CMD="$here/target/release/clef-decide-server --model $MODEL --model-variant $VARIANT"

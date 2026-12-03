@@ -141,7 +141,7 @@ On first run, `./run.sh` automatically:
 2. Builds `target/release/clef-decide-server` (links against [`qhy991/apxinf-metal`](https://github.com/qhy991/apxinf-metal); takes a few minutes once).
 3. Starts the local arcade server — local `clef` inference is **100% offline** from that point on.
 
-> `run.sh` does **not** download the model. It only checks that the checkpoint directory exists (after the build), so fetch the weights before the first run to avoid a several-minute build followed by `no checkpoint at …`.
+> `run.sh` does **not** download the model. It checks the checkpoint **before** building — a wrong `APXINF_CLEF_MODEL` fails within seconds instead of after a full compile — and on first launch derives `preprocessor_config.json` from `processor_config.json` when that file is absent. Fetch the weights once, as described below.
 
 ### Prerequisites
 
@@ -176,10 +176,10 @@ uvx --from huggingface_hub hf download mlx-community/clef-flash-4bit \
   --revision b5adbe2c3a95200d4bf04a0727c8ec457157d5e1 \
   --local-dir "$MODEL_DIR"
 
-# ApxInf reads `preprocessor_config.json` as a flat image-processor object.
-# The MLX export ships the same contract nested under `image_processor` in
-# `processor_config.json`, so unwrap it once. Without this file the model
-# fails to load with `load: …/preprocessor_config.json: No such file …`.
+# run.sh performs this step itself on first launch; run it by hand only when
+# driving clef-decide-server / evaluate.py without run.sh. ApxInf reads
+# preprocessor_config.json as a flat image-processor object, while the MLX
+# export nests the same contract under image_processor in processor_config.json.
 python3 - <<'PY'
 import json, pathlib
 d = pathlib.Path.home() / "Models" / "clef-flash-4bit-b5adbe2"
@@ -280,7 +280,7 @@ export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
 
 **`run.sh: cargo: command not found` (or the same for `uv`).** Your shell is not a login shell, so `~/.cargo/bin` / `~/.local/bin` are not on `PATH`. Run `source "$HOME/.cargo/env"`, add `~/.local/bin` to `PATH`, or start a new login shell; then `command -v cargo uv` must both print a path.
 
-**Link fails with `tapi error: malformed file` / `unknown architecture arm64e.x1`** (while building `nes-py` or an `apxinf-*` build script). Command Line Tools-only Macs (no full Xcode) ship an `ld` (ld-1267) older than the active SDK: the macOS 27 `.tbd` files reference `arm64e.x1`, which it does not understand. Install the recommended update (`softwareupdate --list`, then `sudo softwareupdate --install "Command Line Tools for Xcode 27.2-27.2"`), or build against a compatible SDK: `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ./run.sh` — verified on the M4 mini: the build fails without it and finishes in 16 s with it.
+**Link fails with `tapi error: malformed file` / `unknown architecture arm64e.x1`** (while building `nes-py` or an `apxinf-*` build script). Command Line Tools-only Macs (no full Xcode) ship an `ld` (ld-1267) older than the active SDK: the macOS 27 `.tbd` files reference `arm64e.x1`, which it does not understand. `./run.sh` detects this (it probes the real link) and falls back to the newest SDK `ld` can handle — normally `MacOSX26.5.sdk` — so the command above just works; the explicit `SDKROOT=…` form is only needed when building cargo by hand. Install the recommended update anyway (`softwareupdate --list`, then `sudo softwareupdate --install "Command Line Tools for Xcode 27.2-27.2"`): without it every build on that machine pays the fallback.
 
 **`cargo` stalls on the registry: `transfer too slow: failed to transfer more than 10 bytes in 30s` / `Empty reply from server`.** The Rust build must reach `index.crates.io` and `static.crates.io`; on some corporate VPNs and proxies those transfers hang even though `curl https://github.com` works. Try `CARGO_HTTP_MULTIPLEXING=false CARGO_HTTP_TIMEOUT=300 CARGO_NET_RETRY=10 ./run.sh` (forces HTTP/1.1), configure a crates.io mirror in `~/.cargo/config.toml` (`rsproxy.cn` or a university mirror), or build from a network that can reach crates.io. The Python side does not need crates.io — only the Rust step does. These stalls are network and time-of-day, not chip capability: on the M2 test machine they persisted for hours on 2026-12-02, and the same machine built the pinned revision normally the next day. If a machine still cannot build, a `clef-decide-server` binary built on another Apple Silicon Mac with the same OS runs unchanged there (that is how the 2026-12-02 reference measurements behind the hardware notes were produced).
 
@@ -296,9 +296,9 @@ export DYLD_LIBRARY_PATH="$MLX_ROOT/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}
 cargo build --release --locked --bin clef-decide-server
 ```
 
-**`no checkpoint at …`.** The weights are missing — follow [Get the Model Weights](#get-the-model-weights). `run.sh` performs this check after the Rust build, so download first.
+**`no checkpoint at …`.** The weights are missing — follow [Get the Model Weights](#get-the-model-weights). `run.sh` performs this check **before** the Rust build, so it fails within a second or two.
 
-**`load: …/preprocessor_config.json: No such file or directory`.** The checkpoint directory is missing the unwrapped image-processor file; re-run the `python3` step in [Get the Model Weights](#get-the-model-weights) (it derives the file from `processor_config.json`).
+**`load: …/preprocessor_config.json: No such file or directory`.** The checkpoint directory is missing the image-processor file. `./run.sh` derives it from `processor_config.json` automatically at launch; when bypassing `run.sh`, run the `python3` step in [Get the Model Weights](#get-the-model-weights) instead.
 
 **First `gpu-ane-columns` request seems stuck for ~60–90 s.** Expected: Core ML compiles the layer plans during the first few requests (~63–69 s cold), then the warm cache is reused and latency settles (~2.3–3.4 s → ~1.44 s on M1 Pro). `MARIO_CLEF_WARM_START=1` (default) moves the *weight load* to Reset; it does not skip this plan-compile warm-up. `APXINF_LOAD_TIMEOUT` (default 600 s) covers the initial load, `APXINF_DECIDE_TIMEOUT` (default 180 s) each decision.
 

@@ -142,7 +142,7 @@ cd apxinf-mario-demo
 2. 编译 Rust 决策服务 `target/release/clef-decide-server`（依赖 [`qhy991/apxinf-metal`](https://github.com/qhy991/apxinf-metal)，首次约需几分钟）；
 3. 启动本地网页 —— 之后本地 `clef` 推理全程 **100% 离线**，秒开直连。
 
-> `run.sh` **不会**下载模型，只在编译完成后检查权重目录是否存在。所以请在首次运行前先下载好权重，否则会白白等几分钟编译，最后只得到 `no checkpoint at …`。
+> `run.sh` **不会**下载模型；它在编译**之前**检查权重目录 —— `APXINF_CLEF_MODEL` 指错时一两秒内就失败，而不是白等一次完整编译 —— 并在首次启动时若缺 `preprocessor_config.json` 则自动由 `processor_config.json` 派生。权重只需按下文下载一次。
 
 ### 运行前提
 
@@ -177,10 +177,10 @@ uvx --from huggingface_hub hf download mlx-community/clef-flash-4bit \
   --revision b5adbe2c3a95200d4bf04a0727c8ec457157d5e1 \
   --local-dir "$MODEL_DIR"
 
+# 走 run.sh 时这一步由它在首次启动时自动完成；只有绕过 run.sh
+# 直接驱动 clef-decide-server / evaluate.py 才需要手动执行。
 # ApxInf 要求 preprocessor_config.json 是扁平的图像处理器对象，
-# 而 MLX 导出把同一份契约嵌在 processor_config.json 的 image_processor
-# 字段下，因此解包一次。缺少该文件时模型加载会报：
-# `load: …/preprocessor_config.json: No such file …`
+# 而 MLX 导出把同一份契约嵌在 processor_config.json 的 image_processor 下。
 python3 - <<'PY'
 import json, pathlib
 d = pathlib.Path.home() / "Models" / "clef-flash-4bit-b5adbe2"
@@ -281,7 +281,7 @@ export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
 
 **`run.sh: cargo: command not found`（或 `uv` 报同样错误）。** 当前 shell 不是登录 shell，`~/.cargo/bin` / `~/.local/bin` 不在 `PATH` 里。执行 `source "$HOME/.cargo/env"`，把 `~/.local/bin` 加入 `PATH`，或新开一个登录 shell；之后 `command -v cargo uv` 必须都能打印出路径。
 
-**链接阶段报 `tapi error: malformed file` / `unknown architecture arm64e.x1`**（编译 `nes-py` 或任意 `apxinf-*` build script 时）。只装了 Command Line Tools、没有完整 Xcode 的 Mac，自带的 `ld`（ld-1267）比当前 SDK 旧：macOS 27 SDK 的 `.tbd` 用到了它不认识的 `arm64e.x1` 架构。安装推荐更新（`softwareupdate --list` 后执行 `sudo softwareupdate --install "Command Line Tools for Xcode 27.2-27.2"`），或改用兼容 SDK 编译：`SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ./run.sh` —— M4 mini 实测：不加必失败，加上 16 秒编完。
+**链接阶段报 `tapi error: malformed file` / `unknown architecture arm64e.x1`**（编译 `nes-py` 或任意 `apxinf-*` build script 时）。只装了 Command Line Tools、没有完整 Xcode 的 Mac，自带的 `ld`（ld-1267）比当前 SDK 旧：macOS 27 SDK 的 `.tbd` 用到了它不认识的 `arm64e.x1` 架构。`./run.sh` 现在会自己探一次真实链接，失败就回退到 `ld` 能处理的最新 SDK（通常是 `MacOSX26.5.sdk`），照常跑即可；手动 cargo 编译时才需要显式写 `SDKROOT=…`。仍建议装推荐更新（`softwareupdate --list` 后执行 `sudo softwareupdate --install "Command Line Tools for Xcode 27.2-27.2"`）—— 不装的话该机每次编译都要付回退的代价。
 
 **`cargo` 拉取 registry 时卡死：`transfer too slow: failed to transfer more than 10 bytes in 30s` / `Empty reply from server`。** Rust 编译必须访问 `index.crates.io` 与 `static.crates.io`；在部分企业 VPN / 代理下，即使 `curl https://github.com` 正常，这两个域名的传输也会挂住。先试 `CARGO_HTTP_MULTIPLEXING=false CARGO_HTTP_TIMEOUT=300 CARGO_NET_RETRY=10 ./run.sh`（强制 HTTP/1.1），或在 `~/.cargo/config.toml` 里配置 crates.io 镜像（`rsproxy.cn` 或单位镜像），或换一个能直连 crates.io 的网络。Python 侧不依赖 crates.io，只有 Rust 这一步需要。这类卡死是网络与时段问题，不是芯片能力问题：M2 测试机上 2026-12-02 卡了几个小时，同一台机器第二天就把钉住的版本正常编了出来。若某台机器仍然编不了，用另一台同系统 Apple Silicon Mac 编出的 `clef-decide-server` 可以直接在本机运行（硬件说明里 2026-12-02 的 reference 测量就是这样来的）。
 
@@ -297,9 +297,9 @@ export DYLD_LIBRARY_PATH="$MLX_ROOT/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}
 cargo build --release --locked --bin clef-decide-server
 ```
 
-**`no checkpoint at …`。** 权重目录不存在 —— 按[下载模型权重](#下载模型权重)操作。`run.sh` 是在 Rust 编译**之后**才做这项检查的，所以请先下载。
+**`no checkpoint at …`。** 权重目录不存在 —— 按[下载模型权重](#下载模型权重)操作。`run.sh` 现在在 Rust 编译**之前**检查，一两秒内就会失败。
 
-**`load: …/preprocessor_config.json: No such file or directory`。** 权重目录缺少解包后的图像处理器文件；重新执行[下载模型权重](#下载模型权重)里的那段 `python3`（它会从 `processor_config.json` 派生出该文件）。
+**`load: …/preprocessor_config.json: No such file or directory`。** 权重目录缺少图像处理器文件。`./run.sh` 启动时会自动由 `processor_config.json` 派生；绕过 `run.sh` 时改执行[下载模型权重](#下载模型权重)里的那段 `python3`。
 
 **首次 `gpu-ane-columns` 请求看似卡住 60–90 秒。** 属正常：Core ML 会在最初几次请求里编译各层 plan（冷启动约 63–69 秒），之后热缓存直接复用，耗时回落（M1 Pro 上约 2.3–3.4 秒 → ~1.44 秒）。`MARIO_CLEF_WARM_START=1`（默认）只是把**权重加载**挪到「重开」阶段，并不会跳过这段 plan 编译预热。首次加载看 `APXINF_LOAD_TIMEOUT`（默认 600 秒），单次决策看 `APXINF_DECIDE_TIMEOUT`（默认 180 秒）。
 
