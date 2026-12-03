@@ -1,0 +1,47 @@
+{
+ "version": "v035",
+ "created": "2026-11-06T07:59:23",
+ "note": "forced pipe-friendly candidate",
+ "config": {
+  "run_frames": 4,
+  "jump_frames": 20,
+  "jump_tail": 3,
+  "short_jump_frames": 12,
+  "short_jump_tail": 2,
+  "thr_enemy": 0.3,
+  "thr_obstacle": 0.25,
+  "thr_gap": 0.3,
+  "gap_dx": 16,
+  "gap_width": 128,
+  "enemy_dx": 16,
+  "enemy_width": 64,
+  "wait_enabled": true,
+  "wait_floor": 0.35,
+  "wait_frames": 1,
+  "vision": "single"
+ },
+ "metrics": {
+  "median_latency_ms": 2985.2,
+  "vision": "single",
+  "model_calls": 39,
+  "decisions": 39,
+  "emulator_frames": 1269,
+  "frames_per_decision": 32.5,
+  "max_decisions": 60,
+  "cap_reached": false,
+  "actions": {
+   "jump": 18,
+   "jump-short": 14,
+   "run": 7
+  },
+  "stalled_steps": 0,
+  "x": 3161,
+  "score": 800,
+  "coins": 1,
+  "flag": true,
+  "deaths": 0,
+  "death_cause": null,
+  "wall_seconds": 120.9
+ },
+ "fitness": 1006236.0
+}

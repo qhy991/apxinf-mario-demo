@@ -20,6 +20,10 @@ Protocols
               but every question sees all three pictures).
 ``separate``  three requests, one crop and one question each; this keeps the
               demo's "each question only sees its own crop" semantics.
+``single``    one wide merged crop with all three questions in one request: the
+              configuration behind the headline benchmark numbers (the bridge
+              adds the ``all`` crop when ``MARIO_VISION_MODE=single``; the
+              ``mario_bench.py`` harness does it from the profile).
 
 Symmetric-warm knobs (both campaign arms get identical values)
 --------------------------------------------------------------
@@ -60,6 +64,7 @@ except Exception:  # Local unit tests import this module without PIL / drawing_g
 ORDER = ('enemy', 'obstacle', 'gap')
 JOINT = 'joint'
 SEPARATE = 'separate'
+SINGLE = 'single'  # one wide crop, three questions in one request
 DEFAULT_STATE = 'Answer each question using only the picture it refers to.'
 DEFAULT_TIMEOUT = float(os.environ.get('APXINF_DECIDE_TIMEOUT', '180'))
 LOAD_TIMEOUT = float(os.environ.get('APXINF_LOAD_TIMEOUT', '600'))
@@ -323,8 +328,8 @@ class ClefLocalBackend:
 
     def __init__(self, worker=None, protocol=None, questions=None):
         self.protocol = (protocol or os.environ.get('MARIO_CLEF_PROTOCOL', SEPARATE)).strip().lower()
-        if self.protocol not in (JOINT, SEPARATE):
-            raise DecisionError('MARIO_CLEF_PROTOCOL 只能是 joint 或 separate。')
+        if self.protocol not in (JOINT, SEPARATE, SINGLE):
+            raise DecisionError('MARIO_CLEF_PROTOCOL 只能是 joint、separate 或 single。')
         self.worker = worker or ClefLocalWorker()
         self.questions = questions if questions is not None else _demo_questions()
         # Assigned before any start so both arms report the same model/variant
@@ -370,7 +375,16 @@ class ClefLocalBackend:
         probabilities = {}
         latency_ms = 0.0
         requests = 0
-        if self.protocol == JOINT:
+        if self.protocol == SINGLE:
+            crop = crops.get('all')
+            if crop is None:
+                raise DecisionError('single 模式缺少合并裁图 all（设置 MARIO_VISION_MODE=single）。')
+            response, elapsed = self.worker.ask(questions, [crop['png']])
+            answers = response.get('answers') or {}
+            for name in names:
+                probabilities[name] = _noul(answers, name)
+            latency_ms, requests = elapsed, 1
+        elif self.protocol == JOINT:
             payload_questions = {name: questions[name] for name in names}
             response, elapsed = self.worker.ask(
                 payload_questions, [crops[name]['png'] for name in names])

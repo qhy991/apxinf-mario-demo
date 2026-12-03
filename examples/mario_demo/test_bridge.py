@@ -4,7 +4,46 @@ import os
 import unittest
 from unittest.mock import patch
 from PIL import Image
-from bridge import MarioGame, annotate, crop_rect, moves_from_env, tile_address
+from bridge import (
+    MarioGame, _add_union_crop, _crop_override, annotate, crop_rect,
+    moves_from_env, tile_address,
+)
+
+
+class CropConfigTests(unittest.TestCase):
+    def test_crop_override_parses_dx_width(self):
+        default = (16, 96, -32, 64)
+        with patch.dict(os.environ, {'MARIO_CROP_GAP': '20,128'}, clear=True):
+            self.assertEqual(_crop_override('gap', default), (20, 128, -32, 64))
+        with patch.dict(os.environ, {'MARIO_CROP_GAP': 'oops'}, clear=True):
+            with self.assertRaises(ValueError):
+                _crop_override('gap', default)
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(_crop_override('gap', default), default)
+
+    def test_union_crop_is_added_for_single_vision(self):
+        specs = {'enemy': (16, 64, -48, 80)}
+        for env in ({'MARIO_VISION_MODE': 'single'}, {'MARIO_CLEF_PROTOCOL': 'single'}):
+            with patch.dict(os.environ, env, clear=True):
+                out = _add_union_crop(dict(specs))
+            self.assertEqual(out['all'], (16, 96, -48, 80))
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertNotIn('all', _add_union_crop(dict(specs)))
+
+    def test_short_jump_and_wait_moves(self):
+        env = {'MARIO_SHORT_JUMP_FRAMES': '12',
+               'MARIO_SHORT_JUMP_TAIL_FRAMES': '2',
+               'MARIO_WAIT_FRAMES': '1'}
+        with patch.dict(os.environ, env, clear=True):
+            moves = moves_from_env()
+        self.assertEqual(moves['jump-short'], [0x82] + [0x83] * 12 + [0x82] * 2)
+        self.assertEqual(moves['wait'], [0x00])
+        for bad in ({'MARIO_SHORT_JUMP_FRAMES': '0'},
+                    {'MARIO_SHORT_JUMP_FRAMES': 'many'},
+                    {'MARIO_WAIT_FRAMES': '0'}):
+            with patch.dict(os.environ, bad, clear=True):
+                with self.assertRaises(ValueError):
+                    moves_from_env()
 
 
 class MoveConfigTests(unittest.TestCase):

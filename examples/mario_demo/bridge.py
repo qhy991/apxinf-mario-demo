@@ -9,7 +9,35 @@ import math
 import os
 from PIL import Image
 
-CROP_SPECS = {"enemy": (16, 64, -48, 80), "obstacle": (16, 64, -48, 48), "gap": (16, 96, -32, 64)}
+DEFAULT_CROP_SPECS = {"enemy": (16, 64, -48, 80), "obstacle": (16, 64, -48, 48), "gap": (16, 96, -32, 64)}
+
+
+def _crop_override(name, default):
+    """``MARIO_CROP_<NAME>=dx,width`` lets a tuned run move the enemy/gap window."""
+    raw = os.environ.get(f'MARIO_CROP_{name.upper()}')
+    if not raw:
+        return default
+    try:
+        dx, width = (int(part) for part in raw.split(','))
+    except ValueError:
+        raise ValueError(f'MARIO_CROP_{name.upper()} 必须是 "dx,width"：{raw!r}') from None
+    return (dx, width, default[2], default[3])
+
+
+CROP_SPECS = {name: _crop_override(name, spec) for name, spec in DEFAULT_CROP_SPECS.items()}
+
+
+def _add_union_crop(specs):
+    """``MARIO_VISION_MODE=single`` asks all three questions on one wide crop."""
+    vision = os.environ.get('MARIO_VISION_MODE', '').strip().lower()
+    protocol = os.environ.get('MARIO_CLEF_PROTOCOL', '').strip().lower()
+    if vision != 'single' and protocol != 'single':
+        return specs
+    specs['all'] = (16, 96, -48, 80)   # covers the enemy + obstacle + gap regions
+    return specs
+
+
+CROP_SPECS = _add_union_crop(CROP_SPECS)
 
 # Frames per decision. The defaults are the numbers every recorded episode in
 # devlocal/ used, so keep them unless a finer action granularity is wanted.
@@ -36,7 +64,9 @@ def moves_from_env():
 
     ``MARIO_RUN_FRAMES`` (default 6) frames of right-run per decision,
     ``MARIO_JUMP_FRAMES`` (default 22) frames of jump plus
-    ``MARIO_JUMP_TAIL_FRAMES`` (default 4) run frames.
+    ``MARIO_JUMP_TAIL_FRAMES`` (default 4) run frames. Setting
+    ``MARIO_SHORT_JUMP_FRAMES`` adds a ``jump-short`` move and
+    ``MARIO_WAIT_FRAMES`` adds a ``wait`` move, both used by tuned profiles.
 
     Frame counts trade action granularity against wall time: smaller counts mean
     finer moves but the same distance needs more decisions, and every decision
@@ -45,7 +75,27 @@ def moves_from_env():
     run = _frame_count('MARIO_RUN_FRAMES', DEFAULT_RUN_FRAMES)
     jump = _frame_count('MARIO_JUMP_FRAMES', DEFAULT_JUMP_FRAMES)
     tail = _frame_count('MARIO_JUMP_TAIL_FRAMES', DEFAULT_JUMP_TAIL_FRAMES)
-    return {"run": [0x82] * run, "jump": [0x82] + [0x83] * jump + [0x82] * tail}
+    table = {"run": [0x82] * run, "jump": [0x82] + [0x83] * jump + [0x82] * tail}
+    short = os.environ.get('MARIO_SHORT_JUMP_FRAMES')
+    if short:
+        try:
+            short_frames, short_tail = (
+                int(short), int(os.environ.get('MARIO_SHORT_JUMP_TAIL_FRAMES', '0')))
+        except ValueError:
+            raise ValueError('MARIO_SHORT_JUMP_FRAMES/TAIL 必须是整数') from None
+        if short_frames < 1 or short_tail < 0:
+            raise ValueError('MARIO_SHORT_JUMP_FRAMES 必须 ≥ 1、tail ≥ 0')
+        table["jump-short"] = [0x82] + [0x83] * short_frames + [0x82] * short_tail
+    wait = os.environ.get('MARIO_WAIT_FRAMES')
+    if wait:
+        try:
+            wait_frames = int(wait)
+        except ValueError:
+            raise ValueError('MARIO_WAIT_FRAMES 必须是整数') from None
+        if wait_frames < 1:
+            raise ValueError('MARIO_WAIT_FRAMES 必须 ≥ 1')
+        table["wait"] = [0x00] * wait_frames
+    return table
 
 
 MOVES = moves_from_env()

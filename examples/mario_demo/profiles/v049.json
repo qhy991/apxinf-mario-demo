@@ -1,0 +1,57 @@
+{
+ "version": "v049",
+ "created": "2026-11-06T11:14:47",
+ "note": "[score] vision -> single",
+ "config": {
+  "run_frames": 3,
+  "jump_frames": 20,
+  "jump_tail": 3,
+  "short_jump_frames": 12,
+  "short_jump_tail": 2,
+  "thr_enemy": 0.3,
+  "thr_obstacle": 0.25,
+  "thr_gap": 0.3,
+  "gap_dx": 16,
+  "gap_width": 128,
+  "enemy_dx": 16,
+  "enemy_width": 64,
+  "wait_enabled": true,
+  "wait_floor": 0.35,
+  "wait_frames": 1,
+  "vision": "single",
+  "deadband": 0.0,
+  "max_waits": 2
+ },
+ "metrics": {
+  "median_latency_ms": 7772.9,
+  "vision": "single",
+  "model_calls": 41,
+  "decisions": 41,
+  "emulator_frames": 1261,
+  "frames_per_decision": 30.8,
+  "max_decisions": 60,
+  "cap_reached": false,
+  "actions": {
+   "jump": 18,
+   "jump-short": 15,
+   "run": 8
+  },
+  "stalled_steps": 0,
+  "x": 3161,
+  "score": 800,
+  "coins": 1,
+  "flag": true,
+  "deaths": 0,
+  "death_cause": null,
+  "wall_seconds": 409.2,
+  "flag_repeat": true,
+  "replay": {
+   "decisions": 41,
+   "x": 3161,
+   "score": 800,
+   "flag": true,
+   "median_latency_ms": 7263.9
+  }
+ },
+ "fitness": 1006206.0
+}

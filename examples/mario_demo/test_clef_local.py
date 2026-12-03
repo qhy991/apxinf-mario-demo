@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from clef_local import (  # noqa: E402
-    ClefLocalBackend, ClefLocalWorker, DecisionError, JOINT, SEPARATE,
+    ClefLocalBackend, ClefLocalWorker, DecisionError, JOINT, SEPARATE, SINGLE,
 )
 
 FAKE = str(HERE / 'fake_worker.py')
@@ -58,6 +58,42 @@ class SeparateTests(unittest.TestCase):
         for value in result['probabilities'].values():
             self.assertAlmostEqual(value, 0.11)  # one image, one question per request
         self.assertEqual(result['attempts'], 3)
+
+
+class SingleTests(unittest.TestCase):
+    def _sample(self):
+        sample = crops()
+        sample['all'] = {'png': b'\x89PNG-all'}
+        return sample
+
+    def test_single_is_one_request_with_the_merged_crop(self):
+        backend = ClefLocalBackend(worker=worker(), protocol=SINGLE, questions=QUESTIONS)
+        try:
+            result = backend.decide(self._sample())
+        finally:
+            backend.close()
+        self.assertEqual(set(result['probabilities']), set(QUESTIONS))
+        # one image -> 0.11 + 0.01*index (fake worker)
+        self.assertAlmostEqual(result['probabilities']['enemy'], 0.11)
+        self.assertAlmostEqual(result['probabilities']['obstacle'], 0.12)
+        self.assertAlmostEqual(result['probabilities']['gap'], 0.13)
+        self.assertEqual(result['attempts'], 1)
+
+    def test_single_without_the_union_crop_is_rejected(self):
+        backend = ClefLocalBackend(worker=worker(), protocol=SINGLE, questions=QUESTIONS)
+        try:
+            with self.assertRaises(DecisionError):
+                backend.decide(crops())
+        finally:
+            backend.close()
+
+    def test_single_protocol_from_env(self):
+        with patch.dict(os.environ, {'MARIO_CLEF_PROTOCOL': 'single'}):
+            backend = ClefLocalBackend(worker=worker(), questions=QUESTIONS)
+        try:
+            self.assertEqual(backend.protocol, 'single')
+        finally:
+            backend.close()
 
 
 class FailureTests(unittest.TestCase):
