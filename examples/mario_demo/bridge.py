@@ -199,11 +199,13 @@ class MarioGame:
             x, y, w, h = rect
             scale = math.ceil(280 / min(w, h))
             image = frame.crop((x, y, x + w, y + h)).resize((w * scale, h * scale), Image.Resampling.NEAREST)
-            label, evidence = labels[name]
+            # The optional union crop ('all', single-image vision mode) has no RAM label.
+            label, evidence = labels.get(name, (None, {}))
             crops[name] = {"png": png(image), "rect": rect, "label": label, "evidence": evidence}
         return {"meta": {"x": int(self.info["x_pos"]), "screen_x": screen_x, "screen_y": screen_y,
                          "on_ground": int(ram[0x1D]) == 0, "done": self.done, "flag": bool(self.info.get("flag_get", False)),
-                         "time": int(self.info["time"]), "frames": self.frames, "death_cause": self.death_cause},
+                         "time": int(self.info["time"]), "frames": self.frames, "death_cause": self.death_cause,
+                         "score": int(self.info.get("score", 0)), "coins": int(self.info.get("coins", 0))},
                 "frame": png(frame), "crops": crops}
 
     def _step(self, buttons):

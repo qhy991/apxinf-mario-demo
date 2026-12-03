@@ -4,6 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 from PIL import Image
+import bridge
 from bridge import (
     MarioGame, _add_union_crop, _crop_override, annotate, crop_rect,
     moves_from_env, tile_address,
@@ -44,6 +45,22 @@ class CropConfigTests(unittest.TestCase):
             with patch.dict(os.environ, bad, clear=True):
                 with self.assertRaises(ValueError):
                     moves_from_env()
+
+    def test_union_crop_has_no_ram_label_and_meta_exposes_score(self):
+        saved = bridge.CROP_SPECS
+        try:
+            bridge.CROP_SPECS = dict(bridge.DEFAULT_CROP_SPECS)
+            bridge.CROP_SPECS['all'] = (16, 96, -48, 80)
+            game = MarioGame()
+            try:
+                observation = game.observe()
+                self.assertIsNone(observation['crops']['all']['label'])
+                self.assertIn('score', observation['meta'])
+                self.assertIn('coins', observation['meta'])
+            finally:
+                game.close()
+        finally:
+            bridge.CROP_SPECS = saved
 
 
 class MoveConfigTests(unittest.TestCase):
