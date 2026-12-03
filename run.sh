@@ -105,9 +105,15 @@ if [ -z "${SDKROOT:-}" ]; then
         if printf 'int main(void){return 0;}\n' | xcrun cc -x c - -o "$probe" >/dev/null 2>&1; then
             :
         else
-            fallback=$(ls -1d "$devdir"/SDKs/MacOSX*.sdk 2>/dev/null | sort -r | while IFS= read -r cand; do
+            # Newest SDK first, numerically (reverse lexicographic would put
+            # MacOSX26.sdk ahead of MacOSX26.5.sdk and skip the better match).
+            fallback=$(ls -1d "$devdir"/SDKs/MacOSX*.sdk 2>/dev/null | awk '
+                { p=$0; sub(".*/MacOSX", "", p); sub(".sdk$", "", p);
+                  n=split(p, v, ".");
+                  printf "%03d.%03d %s\n", v[1]+0, (n>1 ? v[2]+0 : 0), $0 }' \
+              | sort -rn | while read -r _key cand; do
                 grep -q 'arm64e.x1' "$cand/usr/lib/libSystem.tbd" 2>/dev/null || { echo "$cand"; break; }
-            done || true)
+              done || true)
             if [ -n "$fallback" ]; then
                 export SDKROOT="$fallback"
                 say "ld in $(basename "$devdir") cannot link the active SDK ($sdk); using SDKROOT=$SDKROOT"
