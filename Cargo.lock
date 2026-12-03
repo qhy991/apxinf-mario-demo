@@ -26,7 +26,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 [[package]]
 name = "apxinf-core"
 version = "0.1.0"
-source = "git+https://github.com/qhy991/apxinf-metal?rev=f8efc4cb23ba733a29af915670488db5d26b9d31#f8efc4cb23ba733a29af915670488db5d26b9d31"
+source = "git+https://github.com/infinigence/apxinf?rev=a8f020234f5e8bdbda0188c150e7d444693370cd#a8f020234f5e8bdbda0188c150e7d444693370cd"
 dependencies = [
  "bytemuck",
  "half",
@@ -36,7 +36,7 @@ dependencies = [
 [[package]]
 name = "apxinf-coreml"
 version = "0.1.0"
-source = "git+https://github.com/qhy991/apxinf-metal?rev=f8efc4cb23ba733a29af915670488db5d26b9d31#f8efc4cb23ba733a29af915670488db5d26b9d31"
+source = "git+https://github.com/infinigence/apxinf?rev=a8f020234f5e8bdbda0188c150e7d444693370cd#a8f020234f5e8bdbda0188c150e7d444693370cd"
 dependencies = [
  "apxinf-core",
  "cc",
@@ -49,7 +49,7 @@ dependencies = [
 [[package]]
 name = "apxinf-cpu"
 version = "0.1.0"
-source = "git+https://github.com/qhy991/apxinf-metal?rev=f8efc4cb23ba733a29af915670488db5d26b9d31#f8efc4cb23ba733a29af915670488db5d26b9d31"
+source = "git+https://github.com/infinigence/apxinf?rev=a8f020234f5e8bdbda0188c150e7d444693370cd#a8f020234f5e8bdbda0188c150e7d444693370cd"
 dependencies = [
  "apxinf-core",
  "half",
@@ -58,7 +58,7 @@ dependencies = [
 [[package]]
 name = "apxinf-loader"
 version = "0.1.0"
-source = "git+https://github.com/qhy991/apxinf-metal?rev=f8efc4cb23ba733a29af915670488db5d26b9d31#f8efc4cb23ba733a29af915670488db5d26b9d31"
+source = "git+https://github.com/infinigence/apxinf?rev=a8f020234f5e8bdbda0188c150e7d444693370cd#a8f020234f5e8bdbda0188c150e7d444693370cd"
 dependencies = [
  "apxinf-core",
  "bytemuck",
@@ -83,7 +83,7 @@ dependencies = [
 [[package]]
 name = "apxinf-mlx"
 version = "0.1.0"
-source = "git+https://github.com/qhy991/apxinf-metal?rev=f8efc4cb23ba733a29af915670488db5d26b9d31#f8efc4cb23ba733a29af915670488db5d26b9d31"
+source = "git+https://github.com/infinigence/apxinf?rev=a8f020234f5e8bdbda0188c150e7d444693370cd#a8f020234f5e8bdbda0188c150e7d444693370cd"
 dependencies = [
  "apxinf-core",
  "cc",
@@ -93,7 +93,7 @@ dependencies = [
 [[package]]
 name = "apxinf-model"
 version = "0.1.0"
-source = "git+https://github.com/qhy991/apxinf-metal?rev=f8efc4cb23ba733a29af915670488db5d26b9d31#f8efc4cb23ba733a29af915670488db5d26b9d31"
+source = "git+https://github.com/infinigence/apxinf?rev=a8f020234f5e8bdbda0188c150e7d444693370cd#a8f020234f5e8bdbda0188c150e7d444693370cd"
 dependencies = [
  "apxinf-core",
  "apxinf-coreml",
@@ -112,7 +112,7 @@ dependencies = [
 [[package]]
 name = "apxinf-tokenizer"
 version = "0.1.0"
-source = "git+https://github.com/qhy991/apxinf-metal?rev=f8efc4cb23ba733a29af915670488db5d26b9d31#f8efc4cb23ba733a29af915670488db5d26b9d31"
+source = "git+https://github.com/infinigence/apxinf?rev=a8f020234f5e8bdbda0188c150e7d444693370cd#a8f020234f5e8bdbda0188c150e7d444693370cd"
 dependencies = [
  "apxinf-core",
  "minijinja",

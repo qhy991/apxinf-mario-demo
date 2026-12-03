@@ -12,15 +12,15 @@ path = "src/bin/clef-decide-server.rs"
 # its schema decision API, nothing more. The `mlx,coreml` features are the Metal
 # path the local policy runs on.
 #
-# The revision below is the ApxInf tree that carries the three changes the local
-# policy needs: the Clef vision tower with images
-# (`decide_schema_with_images`), the mRoPE/RMSNorm/LUT fusions it runs on, and
-# the Core ML placement fix that lets the `gpu-ane-columns` variant load from a
-# warm cache. Once those land on upstream ApxInf's `main`, point both lines
-# at upstream and keep a single rev — or drop `rev` and track `branch = "main"`.
+# The revision below is the first upstream `main` carrying everything the local
+# policy needs: the Clef vision tower with images (`decide_schema_with_images`,
+# #238), the mRoPE/RMSNorm/LUT fusions it runs on (#228), and the Core ML
+# placement fix that lets the `gpu-ane-columns` variant load from a warm cache
+# (#257). Bump `rev` to take newer upstream work, or drop it to track
+# `branch = "main"`.
 [dependencies]
-apxinf-core = { git = "https://github.com/qhy991/apxinf-metal", rev = "f8efc4cb23ba733a29af915670488db5d26b9d31" }
-apxinf-model = { git = "https://github.com/qhy991/apxinf-metal", rev = "f8efc4cb23ba733a29af915670488db5d26b9d31", features = ["mlx", "coreml"] }
+apxinf-core = { git = "https://github.com/infinigence/apxinf", rev = "a8f020234f5e8bdbda0188c150e7d444693370cd" }
+apxinf-model = { git = "https://github.com/infinigence/apxinf", rev = "a8f020234f5e8bdbda0188c150e7d444693370cd", features = ["mlx", "coreml"] }
 # The page sends PNG crops; decoding them is the demo's job, not the model's.
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde_json = "1"
