@@ -57,10 +57,33 @@
 | `APXINF_CLEF_VARIANT` | 单次请求 | 相对基线 | 说明 |
 | --- | ---: | ---: | --- |
 | `reference` | 2,458 ms | 1.00× | 纯 GPU 参考实现 |
-| `auto` | 1,853 ms | 0.75× | 默认：按芯片架构自动选择已验收的最优切分方案 |
+| `auto` | 1,853 ms | 0.75× | 默认：M1 Pro 上选 GPU-only 的 `Gpu` 组合，其余芯片走 reference —— 本版本不会自动选择任何 ANE 组合 |
 | `gpu-ane-columns` | **1,446 ms** | **0.59×（快 1.70×）** | GPU + 神经引擎列切分，**最快**；首次 Core ML 编译约 63–69 s |
 
-> **说明**：`gpu-ane-columns` 前几次请求需走完 32 层预热（2.3–3.4 s），进入稳态后稳定在 ~1.44 s。在 Apple M4（`applegpu_g16g`）上，`auto` 会自动切换为按量化误差排序的 INT8/FP16 ANE + Q4 GPU 神经元切分。
+> **说明**：`gpu-ane-columns` 前几次请求需走完 32 层预热（2.3–3.4 s），进入稳态后稳定在 ~1.44 s。`auto` 在本 Demo 钉住的版本上**不会**选择 ANE 组合：M1 Pro（`applegpu_g13s`）选 GPU-only 的 `Gpu`，其余芯片（含 M2 `applegpu_g14g`、M4 `applegpu_g16g`）一律走 reference，并打印 `Clef: no optimized composition is qualified on …`。要跑 GPU + ANE，需显式设 `APXINF_CLEF_VARIANT=gpu-ane-columns` —— 它的 `auto` 资格在本 Demo 未依赖的分支上。
+
+## 已验证硬件
+
+下表所有 GPU + ANE 数字都是显式 `gpu-ane-columns` 组合（不是 `auto` 回退），三台机器用同一条命令测得：
+
+```sh
+# 与「无头命令行复现」相同的 MLX/DYLD 导出，再显式指定组合：
+export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
+  --model $HOME/Models/clef-flash-4bit-b5adbe2 --model-variant gpu-ane-columns"
+# joint 列：export MARIO_CLEF_PROTOCOL=joint
+.venv/bin/python examples/mario_demo/evaluate.py \
+  --policy clef --seed 0 --max-decisions 25 --out <新建目录>
+```
+
+| Apple Silicon | GPU 架构 | 已验证流程 | GPU + ANE · `separate` | GPU + ANE · `joint` | `auto` · `separate` |
+| --- | --- | --- | ---: | ---: | ---: |
+| **M1 Pro**（MacBook Pro，16 GB） | `applegpu_g13s` | `./run.sh` · 网页 · `--preview` · 无头 | **5,185 ms** | **3,681 ms** | 5,449 ms（`Gpu`，无 ANE） |
+| **M4**（Mac mini，16 GB） | `applegpu_g16g` | `./run.sh` · 网页 · 无头 —— 只装 CLT 的 mini 需加 `SDKROOT=…MacOSX26.5.sdk` | **4,821 ms** | **3,280 ms** | 4,994 ms（reference） |
+| **M2**（MacBook Air，16 GB） | `applegpu_g14g` | `./run.sh` · 网页 · 无头 —— crates.io 12-02 卡死、12-03 正常 | 13,240 ms ⚠ | 13,229 ms ⚠ | 受温漂支配 ⚠ |
+
+*全部基于当前钉住版本（`infinigence/ApxInf@a8f0202`），单决策中位，2026-12-03。`separate` = Demo 默认（3 张放大裁图、3 次请求）；`joint` = `MARIO_CLEF_PROTOCOL=joint`（同样 3 张图合一次请求 —— 每道题都看到全部 3 张图，概率轻微漂移，轨迹变为 18 步全跑）。GPU + ANE 在 `separate` 下比 `auto` 快约 5%（M1 Pro）与 4%（M4），`joint` 下差距更明显，两台有风扇机器延迟稳定（离散度 <2%）。*
+
+⚠ *M2 Air —— 无风扇机器上的温漂大于组合之间的差异。2026-12-02 刚重启后，reference（`auto`）整局测得 8,958 ms/决策；连续跑约 18 分钟 GPU + ANE 局之后，同一二进制、同一组合测得 24,232 ms/决策（2.7×），中间的 GPU + ANE 手臂约 13.2 s。为此启动过 A/C/C/A 交错对照（每臂 5 决策、臂间冷却 120 s、起始冷却 12 分钟），但因同一台机器上另一个会话正在批量 `rm -rf`，load average 冲到 19–69，所有手臂数据作废，已中止。要在 Air 上比较 ANE 与 reference，须等机器空闲重跑配对对照。更轻的合并单图 harness（每决策 1 张 96×80 图、1 次请求）在 11 月测得同一 M2 GPU + ANE 路径约 2.9 s/决策；阈值与步幅配置因机器而异（M2 宜 `run=3`，M1 Pro 宜 `run=4`），换机器必须重新确认。*
 
 ---
 
@@ -227,6 +250,12 @@ export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
 ## 排障
 
 **`run.sh: cargo: command not found`（或 `uv` 报同样错误）。** 当前 shell 不是登录 shell，`~/.cargo/bin` / `~/.local/bin` 不在 `PATH` 里。执行 `source "$HOME/.cargo/env"`，把 `~/.local/bin` 加入 `PATH`，或新开一个登录 shell；之后 `command -v cargo uv` 必须都能打印出路径。
+
+**链接阶段报 `tapi error: malformed file` / `unknown architecture arm64e.x1`**（编译 `nes-py` 或任意 `apxinf-*` build script 时）。只装了 Command Line Tools、没有完整 Xcode 的 Mac，自带的 `ld`（ld-1267）比当前 SDK 旧：macOS 27 SDK 的 `.tbd` 用到了它不认识的 `arm64e.x1` 架构。安装推荐更新（`softwareupdate --list` 后执行 `sudo softwareupdate --install "Command Line Tools for Xcode 27.2-27.2"`），或改用兼容 SDK 编译：`SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ./run.sh` —— M4 mini 实测：不加必失败，加上 16 秒编完。
+
+**`cargo` 拉取 registry 时卡死：`transfer too slow: failed to transfer more than 10 bytes in 30s` / `Empty reply from server`。** Rust 编译必须访问 `index.crates.io` 与 `static.crates.io`；在部分企业 VPN / 代理下，即使 `curl https://github.com` 正常，这两个域名的传输也会挂住。先试 `CARGO_HTTP_MULTIPLEXING=false CARGO_HTTP_TIMEOUT=300 CARGO_NET_RETRY=10 ./run.sh`（强制 HTTP/1.1），或在 `~/.cargo/config.toml` 里配置 crates.io 镜像（`rsproxy.cn` 或单位镜像），或换一个能直连 crates.io 的网络。Python 侧不依赖 crates.io，只有 Rust 这一步需要。这类卡死是网络与时段问题，不是芯片能力问题：M2 测试机上 2026-12-02 卡了几个小时，同一台机器第二天就把钉住的版本正常编了出来。若某台机器仍然编不了，用另一台同系统 Apple Silicon Mac 编出的 `clef-decide-server` 可以直接在本机运行（硬件说明里 2026-12-02 的 reference 测量就是这样来的）。
+
+**worker 打印 `Clef: no optimized composition is qualified on "applegpu_g14g"` / `"applegpu_g16g"`（或类似内容）。** 在本 Demo 钉住的版本上属预期：`auto` 不会选择任何 ANE 组合（见变体说明）。改设 `APXINF_CLEF_VARIANT=gpu-ane-columns`；若此时 GPU + ANE 反而比 `auto` 慢，多半是无风扇机器正在降频 —— 见[已验证硬件](#已验证硬件)的散热说明。
 
 **`dyld: Library not loaded: @rpath/libmlx.dylib … no LC_RPATH's found`。** `clef-decide-server` 链接时没有写入 rpath，`libmlx.dylib` 来自 venv 里的 `mlx` wheel。`./run.sh` 会替你设置 `DYLD_LIBRARY_PATH`；手动跑二进制或 `evaluate.py` 时，请照[无头命令行复现](#无头命令行复现一整局)先导出这两个变量。
 

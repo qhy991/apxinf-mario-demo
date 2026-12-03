@@ -57,10 +57,33 @@ Measured on M1 Pro with the same weights across 22 distinct obstacle crops (2 ro
 | `APXINF_CLEF_VARIANT` | Per Request | Relative | Description |
 | --- | ---: | ---: | --- |
 | `reference` | 2,458 ms | 1.00× | GPU-only reference Metal backend |
-| `auto` | 1,853 ms | 0.75× | Default: selects the qualified schedule per Apple Silicon chip |
+| `auto` | 1,853 ms | 0.75× | Default: GPU-only `Gpu` on M1 Pro, reference everywhere else — never an ANE composition at this rev |
 | `gpu-ane-columns` | **1,446 ms** | **0.59× (1.70× faster)** | GPU + ANE column split (**fastest**; cold Core ML compile ~63–69 s) |
 
-> **Notes**: `gpu-ane-columns` warms up across its first few requests (2.3–3.4 s) before settling at ~1.44 s once all 32 layers have cached plans. On Apple M4 (`applegpu_g16g`), `auto` automatically switches to an error-sorted INT8/FP16 ANE + Q4 GPU neuron split.
+> **Notes**: `gpu-ane-columns` warms up across its first few requests (2.3–3.4 s) before settling at ~1.44 s once all 32 layers have cached plans. `auto` does **not** select the ANE compositions at the rev this demo pins: it picks the GPU-only `Gpu` composition on `applegpu_g13s` (M1 Pro) and the reference composition on every other chip, including M2 (`applegpu_g14g`) and M4 (`applegpu_g16g`), logging `Clef: no optimized composition is qualified on …` there. To run GPU + ANE, set `APXINF_CLEF_VARIANT=gpu-ane-columns` explicitly — its `auto` qualification lives on a branch this demo does not build against.
+
+## Verified Hardware
+
+GPU + ANE results below all use the explicit `gpu-ane-columns` composition (never the `auto` fallback), measured with one command on all three machines:
+
+```sh
+# same MLX/DYLD exports as Headless CLI Reproduction, plus the explicit variant:
+export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
+  --model $HOME/Models/clef-flash-4bit-b5adbe2 --model-variant gpu-ane-columns"
+# joint column: export MARIO_CLEF_PROTOCOL=joint
+.venv/bin/python examples/mario_demo/evaluate.py \
+  --policy clef --seed 0 --max-decisions 25 --out <new-dir>
+```
+
+| Apple Silicon | GPU arch | Flow verified | GPU + ANE · `separate` | GPU + ANE · `joint` | `auto` · `separate` |
+| --- | --- | --- | ---: | ---: | ---: |
+| **M1 Pro** (MacBook Pro, 16 GB) | `applegpu_g13s` | `./run.sh` · web · `--preview` · headless | **5,185 ms** | **3,681 ms** | 5,449 ms (`Gpu`, no ANE) |
+| **M4** (Mac mini, 16 GB) | `applegpu_g16g` | `./run.sh` · web · headless — the CLT-only mini needs `SDKROOT=…MacOSX26.5.sdk` | **4,821 ms** | **3,280 ms** | 4,994 ms (reference) |
+| **M2** (MacBook Air, 16 GB) | `applegpu_g14g` | `./run.sh` · web · headless — crates.io stalled 12-02, built fine 12-03 | 13,240 ms ⚠ | 13,229 ms ⚠ | drift-bound ⚠ |
+
+*All rows from the current pin (`infinigence/ApxInf@a8f0202`), median per decision, 2026-12-03. `separate` = the demo default (3 upscaled crops, 3 requests); `joint` = `MARIO_CLEF_PROTOCOL=joint` (same crops in one request — each question sees all 3 images, probabilities shift slightly, and the trajectory becomes 18 all-run decisions). GPU + ANE beats `auto` by ~5% (M1 Pro) and ~4% (M4) in separate mode and more clearly in joint mode, with stable latency on both fan-cooled machines (<2% spread).*
+
+⚠ *M2 Air — on the fanless machine the thermal drift is larger than the composition difference. Right after the 2026-12-02 reboot a reference (`auto`) episode measured 8,958 ms/decision; after ~18 minutes of continuous GPU + ANE episodes the same binary and composition measured 24,232 ms/decision (2.7×), with the GPU + ANE arms in between at ~13.2 s. An interleaved A/C/C/A check (5-decision arms, 2-minute cooldowns, 12-minute initial cooldown) was started but aborted — a concurrent bulk `rm -rf` on the same machine pushed the load average to 19–69 and invalidated every arm. Re-run the paired check on an idle Air before drawing an ANE-vs-reference conclusion there. With the cheaper merged single-crop harness (one 96×80 image and one request per decision) the same M2 GPU + ANE path measured ~2.9 s/decision in November; threshold/step profiles are machine-specific (M2 prefers `run=3`, M1 Pro `run=4`) and must be re-confirmed per machine.*
 
 ---
 
@@ -227,6 +250,12 @@ export APXINF_DECIDE_CMD="$PWD/target/release/clef-decide-server \
 ## Troubleshooting
 
 **`run.sh: cargo: command not found` (or the same for `uv`).** Your shell is not a login shell, so `~/.cargo/bin` / `~/.local/bin` are not on `PATH`. Run `source "$HOME/.cargo/env"`, add `~/.local/bin` to `PATH`, or start a new login shell; then `command -v cargo uv` must both print a path.
+
+**Link fails with `tapi error: malformed file` / `unknown architecture arm64e.x1`** (while building `nes-py` or an `apxinf-*` build script). Command Line Tools-only Macs (no full Xcode) ship an `ld` (ld-1267) older than the active SDK: the macOS 27 `.tbd` files reference `arm64e.x1`, which it does not understand. Install the recommended update (`softwareupdate --list`, then `sudo softwareupdate --install "Command Line Tools for Xcode 27.2-27.2"`), or build against a compatible SDK: `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ./run.sh` — verified on the M4 mini: the build fails without it and finishes in 16 s with it.
+
+**`cargo` stalls on the registry: `transfer too slow: failed to transfer more than 10 bytes in 30s` / `Empty reply from server`.** The Rust build must reach `index.crates.io` and `static.crates.io`; on some corporate VPNs and proxies those transfers hang even though `curl https://github.com` works. Try `CARGO_HTTP_MULTIPLEXING=false CARGO_HTTP_TIMEOUT=300 CARGO_NET_RETRY=10 ./run.sh` (forces HTTP/1.1), configure a crates.io mirror in `~/.cargo/config.toml` (`rsproxy.cn` or a university mirror), or build from a network that can reach crates.io. The Python side does not need crates.io — only the Rust step does. These stalls are network and time-of-day, not chip capability: on the M2 test machine they persisted for hours on 2026-12-02, and the same machine built the pinned revision normally the next day. If a machine still cannot build, a `clef-decide-server` binary built on another Apple Silicon Mac with the same OS runs unchanged there (that is how the 2026-12-02 reference measurements behind the hardware notes were produced).
+
+**Worker logs `Clef: no optimized composition is qualified on "applegpu_g14g"` / `"applegpu_g16g"` (or similar).** Expected at the rev this demo pins: `auto` never selects an ANE composition (see the variant notes). Set `APXINF_CLEF_VARIANT=gpu-ane-columns`; if GPU + ANE is *slower* than `auto` there, you are likely on a fanless machine — see the thermal note in [Verified Hardware](#verified-hardware).
 
 **`dyld: Library not loaded: @rpath/libmlx.dylib … no LC_RPATH's found`.** `clef-decide-server` is linked without an rpath; `libmlx.dylib` comes from the `mlx` wheel in the venv. `./run.sh` sets `DYLD_LIBRARY_PATH` for you — when running the binary or `evaluate.py` by hand, export it exactly as in [Headless CLI Reproduction](#headless-cli-reproduction).
 
