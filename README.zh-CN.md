@@ -197,6 +197,7 @@ PY
 - 想放在别处？`APXINF_CLEF_MODEL=/path/to/export ./run.sh`。目录内需包含 `config.json`、`model-*.safetensors` 分片及 `model.safetensors.index.json`、`joint_head.safetensors` 及 `joint_head_config.json`、`tokenizer.json` 与 `preprocessor_config.json`。
 - **不要**指向原始 bf16 版 [`Cloudflare/clef-flash`](https://huggingface.co/Cloudflare/clef-flash)（约 19 GB）：本 Demo 需要的是 4-bit 导出。
 - 这是唯一与模型有关的联网步骤；NES ROM 来自 `gym-super-mario-bros`，与这里无关。
+- **传输耗时差异极大。** 普通宽带几分钟即可；部分企业网会把 HF CDN 限速到 1 MB/s 以下 —— 作者网络 2026-12-03 实测 M2 Air 与 M4 mini 均只有 0.4–0.7 MB/s（5.8 GiB 要数小时）。请放后台下载，`hf download` 可续传。
 
 > **MLX C++ SDK 对齐**：ApxInf 的 Metal 桥接在编译期依赖 MLX 0.32.3 头文件与库（`MLX_ROOT`），运行期需加载同一份 `libmlx.dylib`（`DYLD_LIBRARY_PATH`）。pip 的 `mlx` wheel 已内置全套 SDK（`site-packages/mlx/{include,lib}`），`run.sh` 会自动绑定；如需指定自定义路径：
 > ```sh

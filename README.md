@@ -196,6 +196,7 @@ PY
 - Weights somewhere else? `APXINF_CLEF_MODEL=/path/to/export ./run.sh`. The directory must contain `config.json`, the `model-*.safetensors` shards plus `model.safetensors.index.json`, `joint_head.safetensors` plus `joint_head_config.json`, `tokenizer.json`, and `preprocessor_config.json`.
 - Do **not** point at the original bf16 [`Cloudflare/clef-flash`](https://huggingface.co/Cloudflare/clef-flash) (~19 GB): this demo expects the 4-bit export.
 - This download is the only model-related network step; the NES ROM comes from `gym-super-mario-bros`, not from here.
+- **Transit time varies enormously.** A normal broadband link takes minutes; some corporate networks throttle the HF CDN to well under 1 MB/s — on the author's network on 2026-12-03 both an M2 Air and an M4 mini measured 0.4–0.7 MB/s (multi-hour for 5.8 GiB). Start the download in the background; `hf download` resumes.
 
 > **MLX C++ SDK matching**: ApxInf's Metal bridge compiles against MLX 0.32.3 headers/libs (`MLX_ROOT`) and loads `libmlx.dylib` at runtime (`DYLD_LIBRARY_PATH`). Because the pip `mlx` wheel bundles both (`site-packages/mlx/{include,lib}`), `run.sh` wires them automatically. To point at a custom MLX install:
 > ```sh
